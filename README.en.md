@@ -6,6 +6,8 @@
 
 UAP-Web is the open-source web frontend of UAP, extended from Mingdao `pd-openweb` v5.2.3 and licensed under the **Apache License 2.0**. Official website: [https://www.qxerp.com](https://www.qxerp.com)
 
+> **Looking for a turnkey installation?** Start with our primary deployment repository 👉 **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)** (Linux Docker Compose, Lite portable bundle, and Windows installer). Use this repository to study visual form/view/workflow designers and build your own no-code platform frontend.
+
 ## Highlights
 
 - **Visual Factory App Builder**: Drag-and-drop form designer, multi-dimensional views (grid, kanban, calendar, gallery, hierarchy), and custom workspaces enabling business teams to build procurement, production, warehousing, and quality apps without coding.
@@ -14,9 +16,9 @@ UAP-Web is the open-source web frontend of UAP, extended from Mingdao `pd-openwe
 
 ## Companion Repositories
 
-- Backend: **UAP-Server** (Go, `AGPL-3.0-only`)
-- Frontend: **UAP-Web** (React, `Apache-2.0`)
-- Packaging & Deployment: **UAP-Deploy** (`Apache-2.0`, Linux Docker Compose, Lite portable bundle, and Windows installer)
+- **Primary Packaging & Deployment (Start Here)**: **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)** (`Apache-2.0`, Linux Docker Compose, Lite portable bundle, Windows installer & guides)
+- **Backend Source**: **[qxerp/UAP-Server](https://github.com/qxerp/UAP-Server)** (Go, `AGPL-3.0-only`)
+- **Frontend Source (this repo)**: **[qxerp/UAP-Web](https://github.com/qxerp/UAP-Web)** (React, `Apache-2.0`)
 
 ## Quick Start
 

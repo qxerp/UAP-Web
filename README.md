@@ -6,6 +6,8 @@
 
 UAP-Web 是 UAP 无代码平台的开源 Web 前端，基于明道云 `pd-openweb` 5.2.3 分支扩展，采用 **Apache License 2.0** 协议发布。官网：[https://www.qxerp.com](https://www.qxerp.com)
 
+> **想快速一键部署体验完整平台？** 请优先前往主推部署仓库 👉 **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)**（支持 Linux Docker Compose、简化单机便携版与 Windows 安装包）。本仓库面向希望深入学习可视化表单/视图/流程设计器并构建自有零代码平台的前端开发者。
+
 ## 核心特性
 
 - **可视化工厂应用搭建**：支持业务人员通过拖拽式表单设计器、多维视图（表格/看板/日历/画廊/层级等）与自定义工作台自主构建采购、生产、仓储、质量等业务应用。
@@ -14,9 +16,9 @@ UAP-Web 是 UAP 无代码平台的开源 Web 前端，基于明道云 `pd-openwe
 
 ## 配套开源仓库
 
-- 后端仓库：**UAP-Server**（Go，`AGPL-3.0-only`）
-- 前端仓库：**UAP-Web**（React，`Apache-2.0`）
-- 打包与安装部署仓库：**UAP-Deploy**（`Apache-2.0`，提供 Linux Docker Compose、简化单机版与 Windows 安装包）
+- **主推安装与部署入口**：**[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)**（`Apache-2.0`，提供 Linux Docker Compose、简化单机版与 Windows 安装包及完整安装向导）
+- **后端核心源码**：**[qxerp/UAP-Server](https://github.com/qxerp/UAP-Server)**（Go，`AGPL-3.0-only`）
+- **前端核心源码（本仓库）**：**[qxerp/UAP-Web](https://github.com/qxerp/UAP-Web)**（React，`Apache-2.0`）
 
 ## 快速开始
 
