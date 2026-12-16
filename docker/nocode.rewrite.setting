@@ -1,0 +1,122 @@
+# 静态文件
+rewrite ^/nocode/favicon.png /staticfiles/favicon.png break;
+rewrite ^/nocode/(favicon.*) /staticfiles/$1 break;
+rewrite ^/nocode/robots.txt /staticfiles/robots.txt break;
+rewrite ^/nocode/staticfiles/(.*) /staticfiles/$1 break;
+rewrite ^/nocode/src/common/mdcss/(.*) /staticfiles/mdcss/$1 break;
+rewrite ^/nocode/src/common/mdjs/(.*) /staticfiles/mdjs/$1 break;
+rewrite ^/nocode/districtDataConfigFile/(.*) /staticfiles/districtDataConfigFile/$1 break;
+
+# dist 目录文件
+rewrite ^/nocode/dist/(.*) /dist/$1 break;
+
+# pdf 目录文件
+rewrite ^/nocode/pdf/(.*) /pdf/$1 break;
+
+
+# 纯静态页面
+rewrite (?i)^/nocode/qrcode /staticfiles/html/account-login-qrCode.html break;
+rewrite (?i)^/nocode/browserupgrade /staticfiles/html/browserupgrade.html break;
+rewrite (?i)^/nocode/appLibrary /staticfiles/html/appLibrary.html break;
+rewrite (?i)^/nocode/appShortCut /staticfiles/html/appShortCut.html break;
+
+# 主站 独立入口
+rewrite (?i)^/nocode/apps/kcshare/ /kcshare.html break;
+rewrite (?i)^/nocode/apps/kcsharelocal /kcshare.html break;
+rewrite (?i)^/nocode/apps/kcsharefolder/ /kcsharefolder.html break;
+rewrite (?i)^/nocode/recordfile /kcshare.html break;
+rewrite (?i)^/nocode/mobileChart /mobileChart.html break;
+rewrite (?i)^/nocode/mobileLog /mobileLog.html break;
+rewrite (?i)^/nocode/mobileGunter /mobileGunter.html break;
+rewrite (?i)^/nocode/nativeEmbedCustomWidget /nativeEmbedCustomWidget.html break;
+rewrite (?i)^/nocode/mobileFlowChart /mobileFlowChart.html break;
+rewrite (?i)^/nocode/mobile /mobile.html break;
+rewrite (?i)^/nocode/public/view /viewshare.html break;
+rewrite (?i)^/nocode/public/record /recordshare.html break;
+rewrite (?i)^/nocode/public/query /publicQuery.html break;
+rewrite (?i)^/nocode/public/chart /statisticschartshare.html break;
+rewrite (?i)^/nocode/public/page /custompageshare.html break;
+rewrite (?i)^/nocode/embed/page /custompageembed.html break;
+rewrite (?i)^/nocode/embed/chart /statisticschartembed.html break;
+rewrite (?i)^/nocode/public/print /recordshare.html break;
+rewrite (?i)^/nocode/public/form/ /publicworksheet.html break;
+rewrite (?i)^/nocode/weixinAuth /weixinAuth.html break;
+rewrite (?i)^/nocode/worksheetapi/ /worksheetapi.html break;
+rewrite (?i)^/nocode/public/workflow /workflowrecordshare.html break;
+rewrite (?i)^/nocode/m/detail/calendar /calendar-share.html break;
+rewrite (?i)^/nocode/excelfile /excelfile.html break;
+
+# 企业微信落地
+rewrite (?i)^/nocode/workweixin /workWeixin.html break;
+
+rewrite ^/nocode$ /login.html break;
+rewrite ^/nocode/$ /login.html break;
+rewrite (?i)^/nocode/login /login.html break;
+rewrite (?i)^/nocode/logout /logout.html break;
+rewrite (?i)^/nocode/network /login.html break;
+rewrite (?i)^/nocode/qrcode /staticfiles/html/account-login-qrCode.html break;
+rewrite (?i)^/nocode/twofactor /twofactor.html break;
+rewrite (?i)^/nocode/register /register.html break;
+rewrite (?i)^/nocode/enterpriseregister /register.html break;
+rewrite (?i)^/nocode/cancellation /cancellation.html break;
+rewrite (?i)^/nocode/linkInvite /register.html break;
+rewrite (?i)^/nocode/join /register.html break;
+rewrite (?i)^/nocode/findPassword /findpassword.html break;
+rewrite (?i)^/nocode/emailvalidate /emailvalidate.html break;
+rewrite (?i)^/nocode/successjoin /account-register-successjoin.html break;
+rewrite (?i)^/nocode/resetPassword /resetPassword.html break;
+rewrite (?i)^/nocode/privateImageInstall /privateImageInstall.html break;
+
+# auth
+rewrite (?i)^/nocode/tpAuthPortal /account-login-tpAuthPortal.html break;
+rewrite (?i)^/nocode/tpAuthApp /account-login-tpAuthApp.html break;
+rewrite (?i)^/nocode/tpauth /account-login-tpauth.html break;
+rewrite (?i)^/nocode/auth/workwx /auth-workwx.html break;
+rewrite (?i)^/nocode/auth/chatTools /auth-chat-tools.html break;
+rewrite (?i)^/nocode/auth/welink /auth-welink.html break;
+rewrite (?i)^/nocode/auth/feishu /auth-feishu.html break;
+rewrite (?i)^/nocode/sso/dingding  /sso-dingding.html break;
+rewrite (?i)^/nocode/sso/sso  /sso-sso.html break;
+rewrite (?i)^/nocode/sso/workweixin  /sso-workweixin.html break;
+rewrite (?i)^/nocode/terms /agreenOrPrivacy.html break;
+rewrite (?i)^/nocode/privacy /agreenOrPrivacy.html break;
+
+# 主站
+rewrite (?i)^/nocode/custom /index.html break;
+rewrite (?i)^/nocode/app /index.html break;
+rewrite (?i)^/nocode/feed /index.html break;
+rewrite (?i)^/nocode/personal /index.html break;
+rewrite (?i)^/nocode/privateDeployment /index.html break;
+rewrite (?i)^/nocode/admin /index.html break;
+rewrite (?i)^/nocode/user_ /index.html break;
+rewrite (?i)^/nocode/group/groupValidate /index.html break;
+rewrite (?i)^/nocode/worksheet/ /index.html break;
+rewrite (?i)^/nocode/print /index.html break;
+rewrite (?i)^/nocode/printPivotTable /index.html break;
+rewrite (?i)^/nocode/workflowedit /index.html break;
+rewrite (?i)^/nocode/businessflowedit /index.html break;
+rewrite (?i)^/nocode/dingAppCourse /index.html break;
+rewrite (?i)^/nocode/weixinAppCourse /index.html break;
+rewrite (?i)^/nocode/dingSyncCourse /index.html break;
+rewrite (?i)^/nocode/wxappSyncCourse /index.html break;
+rewrite (?i)^/nocode/welinkSyncCourse /index.html break;
+rewrite (?i)^/nocode/feishuSyncCourse /index.html break;
+rewrite (?i)^/nocode/search /index.html break;
+rewrite (?i)^/nocode/chat /index.html break;
+rewrite (?i)^/nocode/chat_window /index.html break;
+rewrite (?i)^/nocode/workflow /index.html break;
+rewrite (?i)^/nocode/myprocess /index.html break;
+rewrite (?i)^/nocode/gunterExport /index.html break;
+rewrite (?i)^/nocode/embed/view /index.html break;
+rewrite (?i)^/nocode/integration /index.html break;
+rewrite (?i)^/nocode/plugin /index.html break;
+rewrite (?i)^/nocode/integrationConnect /index.html break;
+rewrite (?i)^/nocode/integrationApi /index.html break;
+rewrite (?i)^/nocode/favorite /index.html break;
+rewrite (?i)^/nocode/dashboard /index.html break;
+
+# 命令行授权
+rewrite (?i)^/nocode/cliauth/success /cli-auth-success.html break;
+rewrite (?i)^/nocode/cliauth /cli-auth-confirm.html break;
+
+rewrite (?i)^/nocode/widgetview /widget-container.html break;

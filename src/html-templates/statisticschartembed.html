@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html><head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <title data-i18n="统计图表">统计图表</title>
+</head><body><div id="app"></div>
+  <script>
+    var __api_server__ = <%- apiServer %>;
+    var __webpack_public_path__ = '<%= publicPath %>';
+    if (/^\/nocode\//.test(location.pathname)) window.subPath = '/nocode';
+  </script>
+  <script src="webpack[single]?src/pages/Statistics/Embed/"></script>
+        <script>
+            (function () {
+                var script = document.createElement('script');
+                script.src = (/^\/nocode(?:\/|$)/.test(location.pathname) ? '/nocode' : '') + '/staticfiles/js/static-page-i18n.js';
+                document.head.appendChild(script);
+            })();
+        </script>
+    </body></html>

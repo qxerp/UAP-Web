@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 100" width="400" height="100">
+  <defs>
+    <linearGradient id="blueGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#4D6BFE;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#6B8AFF;stop-opacity:1" />
+    </linearGradient>
+  </defs>
+  <!-- Icon: cloud shape -->
+  <g transform="translate(20, 15)">
+    <path d="M56 36c0-11.04-8.96-20-20-20-9.94 0-18.24 7.2-19.78 16.7C13.1 32.98 9.16 37.2 9.16 42.4c0 6.08 4.94 11 11 11h36.24c4.98 0 9-4.02 9-9 0-4.54-3.4-8.26-7.8-8.92A20.04 20.04 0 0056 36z" fill="url(#blueGrad)"/>
+  </g>
+  <!-- Text: 企信云 -->
+  <text x="85" y="62" font-family="Microsoft YaHei, PingFang SC, sans-serif" font-size="42" font-weight="600" fill="#4D6BFE">企信云</text>
+</svg>

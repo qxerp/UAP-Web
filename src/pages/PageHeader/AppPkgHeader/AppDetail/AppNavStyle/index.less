@@ -1,0 +1,72 @@
+
+.AppNavStyleWrap {
+  line-height: normal;
+  .navImg {
+    margin-bottom: 10px;
+    background-size: cover !important;
+    transition: box-shadow 0.3s;
+    border-radius: 6px;
+    &.pcNaviStyle {
+      width: 90px;
+      height: 60px;
+    }
+    &.appNaviStyle {
+      width: 63px;
+      height: 70px;
+    }
+    &:hover {
+      box-shadow: 0 4px 20px #00000021, 0 2px 6px #0000001a;
+    }
+  }
+  .iconWrap {
+    margin-right: 48px;
+  }
+  .activeIcon {
+    color: #fff;
+    position: absolute;
+    right: -8px;
+    top: -6px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid #FFFFFF;
+    background-color: #2196F3;
+  }
+  .classic {
+    background: url('./pcImg/classic.png') center center no-repeat;
+  }
+  .classic_active {
+    background: url('./pcImg/classic_active.png') center center no-repeat;
+  }
+  .left {
+    background: url('./pcImg/left.png') center center no-repeat;
+  }
+  .left_active {
+    background: url('./pcImg/left_active.png') center center no-repeat;
+  }
+  .card {
+    background: url('./pcImg/card.png') center center no-repeat;
+    box-shadow: none;
+  }
+  .card_active {
+    background: url('./pcImg/card_active.png') center center no-repeat;
+  }
+  .list {
+    background: url('./mobileImg/list.png') center center no-repeat;
+  }
+  .list_active {
+    background: url('./mobileImg/list_active.png') center center no-repeat;
+  }
+  .sudoku {
+    background: url('./mobileImg/sudoku.png') center center no-repeat;
+  }
+  .sudoku_active {
+    background: url('./mobileImg/sudoku_active.png') center center no-repeat;
+  }
+  .nav {
+    background: url('./mobileImg/nav.png') center center no-repeat;
+  }
+  .nav_active {
+    background: url('./mobileImg/nav_active.png') center center no-repeat;
+  }
+}

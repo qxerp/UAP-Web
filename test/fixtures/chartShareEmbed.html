@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>单图表 iframe 验收</title>
+<style>body{margin:16px;font:14px system-ui;background:#eef1f4}button{padding:8px;margin-right:8px}#host{width:1200px;height:600px;max-width:100%;margin-top:16px;background:white;border:1px solid #ccd1d8}iframe{display:block;border:0;width:100%;height:100%}p{color:#555}</style></head>
+<body>
+<h2>单图表 iframe 验收</h2>
+<p>只读内部嵌入：未开启公开分享；需在 localhost:30002 登录。下方白色框内应只有图表。</p>
+<button onclick="resize(1200,600)">1200 × 600</button><button onclick="resize(600,400)">600 × 400</button><button onclick="resize(320,280)">320 × 280</button>
+<button onclick="toggle()">隐藏 / 显示</button><span id="size">1200 × 600</span>
+<div id="host"><iframe title="每日销售情况（内部只读）" referrerpolicy="no-referrer" src="/embed/chart/5458198203285568/25836880-31b8-4145-8d21-c3a5ecf0517c?pageId=d08b86b2-57d4-41cd-9eb5-268a7209a5f8"></iframe></div>
+<script>
+function resize(w,h){var host=document.getElementById('host');host.style.width=w+'px';host.style.height=h+'px';document.getElementById('size').textContent=w+' × '+h;}
+function toggle(){var host=document.getElementById('host');host.style.display=host.style.display==='none'?'block':'none';}
+</script></body></html>

@@ -1,0 +1,2826 @@
+import { mapOptionDefaultValue } from './optionValue';
+import { compareWithTime, parseAllowedTimeRange } from './timeRange';
+import { formatColumnToText } from 'src/pages/widgetConfig/util/data.js';
+import { calcDate, filterEmptyChildTableRows } from 'src/pages/worksheet/util';
+import { Parser } from 'hot-formula-parser';
+import nzh from 'nzh';
+import { v4 as uuidv4 } from 'uuid';
+import { FORM_ERROR_TYPE, FROM, TIME_UNIT, FORM_ERROR_TYPE_TEXT, SYSTEM_ENUM } from './config';
+import { isRelateRecordTableControl, checkCellIsEmpty } from 'worksheet/util';
+import execValueFunction from 'src/pages/widgetConfig/widgetSetting/components/FunctionEditorDialog/Func/exec';
+import { transferValue } from 'src/pages/widgetConfig/widgetSetting/components/DynamicDefaultValue/util';
+import { getDefaultCount } from 'src/pages/widgetConfig/widgetSetting/components/SearchWorksheet/SearchWorksheetDialog.jsx';
+import { getDatePickerConfigs, getShowFormat } from 'src/pages/widgetConfig/util/setting.js';
+import { RELATE_RECORD_SHOW_TYPE, SYSTEM_CONTROLS } from 'worksheet/constants/enum';
+import {
+  Validator,
+  getRangeErrorType,
+  formatFiltersValue,
+  getCurrentValue,
+  specialTelVerify,
+  getEmbedValue,
+  unTextSearch,
+  controlState,
+  getArrBySpliceType,
+} from './utils';
+import intlTelInput from '@mdfe/intl-tel-input';
+import utils from '@mdfe/intl-tel-input/build/js/utils';
+import moment from 'moment';
+import MapLoaderFactory from 'ming-ui/components/map/factories/MapLoaderFactory';
+import departmentAjax from 'src/api/department';
+import organizeAjax from 'src/api/organize';
+import { browserIsMobile, getCurrentProject, toFixed } from 'src/util';
+import { checkRuleLocked } from './filterFn';
+import _, { find, get, includes } from 'lodash';
+import { createRequestPool } from 'worksheet/api/standard';
+import worksheetAjax from 'src/api/worksheet';
+import { formatControlValue } from 'src/pages/worksheet/util-purejs';
+
+import renderCellText from 'src/pages/worksheet/components/CellControls/renderText';
+import generateRelateRecordTableStore from 'worksheet/components/RelateRecordTable/redux/store.js';
+import getOtherWorksheetFieldValue from './otherWorksheetFieldValue';
+
+// 工作表查询诊断开关：控制台执行 window.__QXERP_QUERY_DEBUG__ = true 后重新操作即可打印链路细节
+const queryDebug = (...args) => {
+  if (typeof window !== 'undefined' && window.__QXERP_QUERY_DEBUG__) {
+    console.log('[qxerp-query]', ...args);
+  }
+};
+
+export const initIntlTelInput = () => {
+  if (window.initIntlTelInput) {
+    return window.initIntlTelInput;
+  }
+
+  const $con = document.createElement('div');
+  const $input = document.createElement('input');
+
+  $con.style.display = 'none';
+  $con.appendChild($input);
+  document.body.appendChild($con);
+
+  window.initIntlTelInput = intlTelInput($input, {
+    initialCountry: 'cn',
+    utilsScript: utils,
+  });
+
+  return window.initIntlTelInput;
+};
+
+// 时间字段处理
+const formatTimeValue = (control = {}, isCurrent = false, value) => {
+  // 汇总输出格式unit为9
+  const mode = control.unit === '6' || control.unit === '9' ? 'HH:mm:ss' : 'HH:mm';
+  if (isCurrent) return moment(moment().format(mode), mode).format('HH:mm:ss');
+  if (!value) return '';
+  return moment(value).year()
+    ? moment(moment(value).format(mode), mode).format('HH:mm:ss')
+    : moment(value, mode).format('HH:mm:ss');
+};
+
+/**
+ *
+ * 查询出来的值映射前需要异化处理格式
+ */
+export const formatSearchResultValue = ({
+  targetControl = {},
+  currentControl = {},
+  controls = [],
+  searchResult = '',
+}) => {
+  if (_.includes([9, 10, 11], currentControl.type)) {
+    return getControlValue(controls, currentControl, targetControl.controlId, searchResult);
+  } else if (currentControl.type === 2) {
+    return getCurrentValue(
+      _.find(controls, s => s.controlId === targetControl.controlId),
+      searchResult,
+      currentControl,
+    );
+  } else {
+    return searchResult;
+  }
+};
+
+// 处理静态默认值
+const parseStaticValue = (item, staticValue) => {
+  // 手机 当前用户
+  if (item.type === 3 && _.get(safeParse(staticValue), 'accountId') === 'user-self') {
+    return _.get(md, 'global.Account.mobilePhone');
+  }
+  // 邮箱 当前用户
+  if (item.type === 5 && _.get(safeParse(staticValue), 'accountId') === 'user-self') {
+    return _.get(md, 'global.Account.email');
+  }
+
+  // 日期 || 日期时间
+  if (item.type === 15 || item.type === 16) {
+    const unit = TIME_UNIT[item.unit] || 'd';
+    if (staticValue === '2') {
+      return moment().format(item.type === 15 ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss');
+    } else if (staticValue === '3') {
+      return moment()
+        .add(1, unit)
+        .format(item.type === 15 ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss');
+    }
+  }
+
+  // 时间(此刻)
+  if (item.type === 46 && staticValue === '2') {
+    return formatTimeValue(item, true);
+  }
+
+  // 人员 || 部门
+  if (_.includes([26, 27, 48], item.type)) {
+    // Saved member defaults can contain the current-user token without a JSON binding.
+    const value = item.type === 26 && staticValue === 'user-self' ? { accountId: 'user-self' } : safeParse(staticValue);
+
+    if (value.accountId === 'user-self') {
+      if (window.isPublicWorksheet) return '';
+      if ((item.advancedSetting || {}).usertype === '2' && !md.global.Account.isPortal) return '';
+      const obj = _.pick(_.get(md, ['global', 'Account']), ['accountId', 'fullname', 'avatarMiddle']);
+      if (_.isEmpty(obj)) return '';
+      return { ...obj, avatar: obj.avatarMiddle, name: obj.fullname };
+    }
+    return _.isEmpty(value) ? '' : value;
+  }
+
+  // 关联表、级联
+  if (_.includes([29, 35], item.type)) {
+    const titleControl = _.find(_.get(item, 'relationControls'), i => i.attribute === 1);
+    staticValue = safeParse(staticValue)[0];
+    if (item.type === 35 && typeof staticValue === 'string' && !/^[{\[]/.test(staticValue)) {
+      return JSON.stringify([{ sid: staticValue, type: 8 }]);
+    }
+    const name =
+      safeParse(staticValue).name ||
+      (titleControl
+        ? renderCellText({ ...titleControl, value: safeParse(staticValue)[titleControl.controlId] }) || _l('未命名')
+        : undefined);
+    return JSON.stringify([
+      {
+        sourcevalue: staticValue,
+        type: 8,
+        sid: safeParse(staticValue).rowid,
+        name: name,
+      },
+    ]);
+  }
+  // 子表
+  if (item.type === 34) {
+    let parsedValue;
+    try {
+      parsedValue = safeParse(staticValue);
+      return JSON.stringify(parsedValue.map(r => ({ ...r, initRowIsCreate: false })));
+    } catch (err) { }
+  }
+
+  return staticValue;
+};
+
+// 获取动态默认值
+export const getDynamicValue = (data, currentItem, masterData, embedData) => {
+  let value = safeParse(currentItem.advancedSetting.defsource).map(item => {
+    if (item.isAsync) return '';
+
+    // 关联他表字段
+    if (item.rcid) {
+      if (currentItem.isQueryWorksheetFill && !checkCellIsEmpty(currentItem.value)) {
+        return currentItem.value;
+      }
+      try {
+        if (masterData && item.rcid === masterData.worksheetId) {
+          const targetControl = _.find(masterData.formData, c => c.controlId === item.cid);
+
+          if (_.includes([15, 16], currentItem.type)) {
+            return targetControl.value
+              ? moment(targetControl.value).format(item.type === 15 ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss')
+              : '';
+          }
+
+          if (currentItem.type === 46) {
+            return formatTimeValue(currentItem, false, targetControl.value);
+          }
+
+          //文本类控件(默认值为选项、成员、部门等异化)
+          if (_.includes([2], currentItem.type)) {
+            return getCurrentValue(targetControl, targetControl.value, currentItem);
+          }
+
+          return getControlValue(masterData.formData, currentItem, item.cid);
+        }
+        const parentControl = _.find(data, c => c.controlId === item.rcid);
+        const control = safeParse(parentControl.value || '[]')[0];
+        const sourcevalue = control && safeParse(control.sourcevalue)[item.cid];
+
+        if (_.includes([15, 16], currentItem.type) && _.includes(['ctime', 'utime'], item.cid)) {
+          return (sourcevalue ? moment(sourcevalue) : moment()).format(
+            item.type === 15 ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss',
+          );
+        }
+
+        if (currentItem.type === 46) {
+          return formatTimeValue(currentItem, _.includes(['ctime', 'utime'], item.cid), sourcevalue);
+        }
+
+        // 关联表
+        if (_.includes([29, 35], currentItem.type)) {
+          try {
+            return JSON.stringify(safeParse(sourcevalue).filter(r => r.sid));
+          } catch (err) {
+            return '';
+          }
+        }
+
+        // 数值类控件
+        if (
+          _.includes([6, 8, 28, 31], currentItem.type) ||
+          (currentItem.type === 38 && currentItem.enumDefault === 2)
+        ) {
+          try {
+            let cValue = 0;
+            const { options, enumDefault } = _.find(parentControl.relationControls, o => o.controlId === item.cid);
+
+            safeParse(sourcevalue).forEach(key => {
+              cValue += !!enumDefault ? options.find(o => o.key === key).score : 0;
+            });
+
+            return cValue;
+          } catch (err) {
+            return sourcevalue;
+          }
+        }
+
+        //文本类控件(默认值为选项、成员、部门等异化)
+        if (_.includes([2, 41], currentItem.type)) {
+          let currentControl = _.find(parentControl.relationControls || [], re => re.controlId === item.cid);
+          if (!currentControl) {
+            if (_.includes(['ownerid', 'caid', 'uaid', 'wfcuaids', 'wfcaid'], item.cid)) {
+              currentControl = { type: 26 };
+            } else if (_.includes(['wfstatus'], item.cid)) {
+              currentControl = { type: 11, controlId: 'wfstatus' };
+            }
+          }
+          return getCurrentValue(currentControl, sourcevalue, currentItem);
+        }
+
+        // 选项处理
+        if (_.includes([9, 10, 11], currentItem.type)) {
+          return getControlValue(parentControl.relationControls || [], currentItem, item.cid, sourcevalue);
+        }
+
+        return sourcevalue;
+      } catch (err) {
+        return '';
+      }
+    }
+
+    // 当前行记录字段
+    if (item.cid) {
+      if (
+        _.includes(
+          [
+            'userId',
+            'phone',
+            'email',
+            'projectId',
+            'appId',
+            'groupId',
+            'worksheetId',
+            'viewId',
+            'recordId',
+            'ua',
+            'timestamp',
+          ],
+          item.cid,
+        )
+      ) {
+        return getEmbedValue(embedData, item.cid);
+      }
+
+      if (
+        currentItem.type === 26 &&
+        _.includes(['caid', 'user-self'], item.cid) &&
+        !(window.isPublicWorksheet && window.publicWorksheetShareId)
+      ) {
+        if (item.cid === 'caid' && (embedData || {}).recordId) {
+          const userValue = _.get(
+            _.find(data, i => i.controlId === item.cid),
+            'value',
+          );
+          return safeParse(userValue || '[]')[0] || '';
+        }
+        const obj = _.pick(_.get(md, ['global', 'Account']), ['accountId', 'fullname', 'avatarMiddle']);
+        if (_.isEmpty(obj)) return '';
+        return { ...obj, avatar: obj.avatarMiddle, name: obj.fullname };
+      }
+      if (_.includes([15, 16], currentItem.type) && item.cid === 'ctime') {
+        return moment().format(item.type === 15 ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss');
+      }
+
+      if (currentItem.type === 46) {
+        return formatTimeValue(
+          currentItem,
+          item.cid === 'ctime',
+          _.get(
+            _.find(data, c => c.controlId === item.cid),
+            'value',
+          ),
+        );
+      }
+
+      //文本类控件、嵌入控件(默认值为选项、成员、部门等多异化)
+      if (_.includes([2, 41], currentItem.type) || (currentItem.type === 45 && currentItem.enumDefault === 1)) {
+        const currentControl = _.find(data, c => c.controlId === item.cid);
+        return getCurrentValue(currentControl, (currentControl || {}).value, currentItem);
+      }
+
+      return getControlValue(data, currentItem, item.cid);
+    }
+
+    if (item.staticValue) {
+      return parseStaticValue(currentItem, item.staticValue);
+    }
+
+    return '';
+  });
+
+  if (_.includes([9, 10, 11, 26, 27, 29, 48], currentItem.type)) {
+    let source = [];
+
+    _.remove(value, o => !o);
+
+    // 合并成新的一维数组
+    value.forEach(obj => {
+      if (typeof obj === 'string' && /[\{|\[]/.test(obj)) {
+        if (_.isArray(safeParse(obj))) {
+          source = source.concat(safeParse(obj));
+        } else {
+          source.push(safeParse(obj));
+        }
+      } else {
+        source.push(obj);
+      }
+    });
+
+    // 筛选出不重复的用户
+    if (currentItem.type === 26) {
+      source = _.uniqBy(source, user => user.accountId);
+    } else if (
+      currentItem.type === 29 &&
+      currentItem.enumDefault === 2 &&
+      _.get(currentItem, 'advancedSetting.showtype') === String(RELATE_RECORD_SHOW_TYPE.CARD)
+    ) {
+      source = source.map(r => ({ ...r, isNew: true, isFromDefault: true }));
+    } else {
+      source = _.uniqBy(source);
+    }
+
+    value = JSON.stringify(source);
+  } else {
+    value = value.join('');
+  }
+
+  return value;
+};
+
+// 替换主子表互相联动的处理
+function replaceControlIdToValue(expression, formData, masterData) {
+  expression = expression.replace(/\$(.+?)\$/g, matched => {
+    const matchCtrl = matched.match(/\$(.+?)\$/)[1];
+    if (!matchCtrl.includes('>')) { // 不包括主子表联动的返回不处理。
+      return matched;
+    }
+    const controlIds = matchCtrl.split('>');
+
+    const listControl = _.find(formData, obj => obj.controlId === controlIds[0]);
+    if (!listControl) {
+      if (masterData && controlIds[0] === masterData.worksheetId) {
+        const mainControl = _.find(masterData.formData, obj => obj.controlId === controlIds[1]);
+        const value = formatControlValue(mainControl);
+        if (typeof value === 'string') {
+          return `'${value.replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+        } else if (typeof value === 'object') {
+          return JSON.stringify(value);
+        } else {
+          return value;
+        }
+      }
+      return matched;
+    }
+
+    if (controlIds[1] && listControl.value) {
+      const fieldControl = _.find(listControl.value.controls || [], ctrl => ctrl.controlId === controlIds[1]);
+      if (!fieldControl) {
+        return matched;
+      }
+
+      const values = (listControl.value.rows || []).filter(row => !row.rowid.startsWith('empty')).map(r => {
+        const value = formatControlValue({ ...fieldControl, value: r[controlIds[1]] });
+        if (typeof value === 'string') {
+          return `'${value.replace(/'/g, "\\'").replace(/\n/g, '\\n')}'`;
+        } else if (typeof value === 'object') {
+          return JSON.stringify(value);
+        } else {
+          return value;
+        }
+      });
+      if (values.length) return `${values.join(',')}`;
+      else return matched;
+    }
+  });
+  return expression;
+}
+
+
+// 处理公式
+const parseNewFormula = (data, currentItem = {}) => {
+  const { dot = 2 } = currentItem;
+  const nullzero = _.includes([2, 3, 6], currentItem.enumDefault)
+    ? '1'
+    : _.get(currentItem, 'advancedSetting.nullzero') || '0';
+  const isPercent = _.get(currentItem, 'advancedSetting.numshow') === '1';
+  let columnIsUndefined;
+
+  const formulaStr = currentItem.dataSource
+    .replace(/cSUM/gi, 'SUM')
+    .replace(/cAVG/gi, 'AVERAGE')
+    .replace(/cMIN/gi, 'MIN')
+    .replace(/cMAX/gi, 'MAX')
+    .replace(/cPRODUCT/gi, 'PRODUCT')
+    .replace(/cCOUNTA/gi, 'COUNTA')
+    .replace(/cABS/gi, 'ABS')
+    .replace(/cINT/gi, 'INT')
+    .replace(/cMOD/gi, 'MOD')
+    .replace(/cROUND/gi, 'ROUND')
+    .replace(/cROUNDUP/gi, 'ROUNDUP')
+    .replace(/cROUNDDOWN/gi, 'ROUNDDOWN');
+
+  const expression = formulaStr.replace(/\$.+?\$/g, matched => {
+    const controlId = matched.match(/\$(.+?)\$/)[1];
+    let column = Object.assign(
+      {},
+      _.find(data, obj => obj.controlId === controlId),
+    );
+
+    if (!column) {
+      columnIsUndefined = true;
+      return undefined;
+    }
+
+    if (_.includes([9, 10, 11], column.type)) {
+      const optionValue = getControlValue(data, { type: 31 }, controlId);
+      return nullzero === '1' && optionValue === '' ? 0 : optionValue;
+    }
+
+    // 汇总字段默认按 0 处理
+    if (_.isUndefined(column.value) && column.type === 37 && column.enumDefault2 === 6) {
+      column.value = 0;
+    }
+
+    if ((_.isUndefined(column.value) || column.value === '') && nullzero !== '1') {
+      columnIsUndefined = true;
+    }
+
+    // 不存在按0处理
+    if (nullzero === '1' && !column.value) {
+      column.value = '0';
+    }
+
+    // Numeric formulas interpret time controls as seconds since midnight.
+    if (column.type === 46 || column.sourceControlType === 46) {
+      const text = String(column.value == null ? '' : column.value).trim();
+      const match = /^(\d{2}):(\d{2})(?::(\d{2}))?$/.exec(text);
+      if (!match || Number(match[1]) > 23 || Number(match[2]) > 59 || Number(match[3] || 0) > 59) {
+        return nullzero === '1' ? 0 : NaN;
+      }
+      return Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3] || 0);
+    }
+
+    return parseFloat(
+      _.find([6, 8, 28, 31, 37], c => c === column.type || c === column.sourceControlType)
+        ? column.value
+        : formatColumnToText(column, true, true),
+      10,
+    );
+  });
+  const parser = new Parser();
+  parser.setFunction('MOD', function (params) {
+    return params[0] % params[1];
+  });
+  const result = parser.parse(expression);
+  return columnIsUndefined
+    ? { columnIsUndefined }
+    : {
+      result:
+        typeof result.result === 'number'
+          ? parseFloat(
+            handleDotAndRound(
+              {
+                ...currentItem,
+                dot: isPercent ? dot + 2 : dot,
+              },
+              result.result,
+              false,
+            ),
+          )
+          : null,
+    };
+};
+
+// 函数处理
+export function calcDefaultValueFunction({ formData, masterData, fnControl, forceSyncRun }) {
+  let expressionData = {};
+  try {
+    expressionData = JSON.parse(fnControl.advancedSetting.defaultfunc);
+  } catch (err) {
+    return '';
+  }
+  let expression = _.get(expressionData, 'expression');
+  if (!expression) {
+    return '';
+  }
+  expressionData.expression = replaceControlIdToValue(expression, formData, masterData);
+  const result = execValueFunction({ ...fnControl, advancedSetting: { ...fnControl.advancedSetting, defaultfunc: JSON.stringify(expressionData) } }, formData, { forceSyncRun });
+  if (result.error) {
+    console.log(result);
+  } else {
+    if (forceSyncRun) return result.value; // 自定义事件情况一，不使用String转化
+    return String(_.isUndefined(result.value) ? '' : result.value);
+  }
+}
+
+function asyncUpdateMdFunction({ formData, masterData, fnControl, update }) {
+  try {
+    let expressionData = JSON.parse(fnControl.advancedSetting.defaultfunc);
+    let expression = _.get(expressionData, 'expression');
+    expressionData.expression = replaceControlIdToValue(expression, formData, masterData);
+
+    execValueFunction({ ...fnControl, advancedSetting: { ...fnControl.advancedSetting, defaultfunc: JSON.stringify(expressionData) } }, formData, { update });
+  } catch (err) { }
+}
+
+// 嵌入字段处理
+const parseValueIframe = (data, currentItem, masterData, embedData) => {
+  return getDynamicValue(
+    data,
+    {
+      ...currentItem,
+      advancedSetting: {
+        ...currentItem.advancedSetting,
+        defsource: JSON.stringify(transferValue(currentItem.dataSource)),
+      },
+    },
+    masterData,
+    embedData,
+  );
+};
+
+/**
+ * ignoreAddZero 不走补零逻辑
+ */
+export function handleDotAndRound(currentItem, value, ignoreAddZero = true) {
+  const isNegative = value < 0;
+  value = Math.abs(value);
+  const roundType = currentItem.advancedSetting.roundtype || (_.includes([6, 8, 31, 37], currentItem.type) ? '2' : '0');
+  // 取整方式 空或者0 向下取整 1 向上取整 2 代表四舍五入
+  let dot = Number(currentItem.dot);
+  if (!dot || _.isNaN(dot)) {
+    dot = 0;
+  }
+  if (roundType === '2') {
+    value = String((Math.round(value * Math.pow(10, dot)) / Math.pow(10, dot)) * (isNegative ? -1 : 1));
+  } else if (roundType === '1') {
+    value = String((Math.ceil(value * Math.pow(10, dot)) / Math.pow(10, dot)) * (isNegative ? -1 : 1));
+  } else {
+    value = String(toFixed(Math.floor(value * Math.pow(10, dot)) / Math.pow(10, dot), dot) * (isNegative ? -1 : 1));
+  }
+  const ignoreZero = currentItem.advancedSetting.dotformat === '1';
+  if (!ignoreZero && dot !== 0 && ignoreAddZero) {
+    value = (value + (value.indexOf('.') > -1 ? '' : '.') + '0000000000000').replace(
+      new RegExp(`(\.\\d{${dot}})(0+)`),
+      '$1',
+    );
+  }
+  return value;
+}
+
+// 处理日期公式
+const parseDateFormula = (data, currentItem, recordCreateTime) => {
+  const roundType = currentItem.advancedSetting.roundtype || '0';
+  const getTime = (str, pos) => {
+    if (str === '$ctime$') {
+      return recordCreateTime || new Date();
+    } else if (str === '$utime$') {
+      return new Date();
+    } else if (!isNaN(new Date(str))) {
+      return str;
+    } else {
+      const column = _.find(data, item => item.controlId === str.slice(1, -1));
+      if (!column) {
+        return;
+      } else {
+        let timestr;
+        if (_.includes([15, 16, 46, 30], column.type)) {
+          timestr = column.value;
+        }
+        if (column.type === 29) {
+          timestr = _.get(safeParse(column.value), '0.name');
+        }
+        if (!timestr) {
+          return;
+        }
+        if (column.type === 15 || (column.type === 30 && column.sourceControlType === 15)) {
+          if (pos === 'start') {
+            timestr = moment(timestr).set({
+              hour: 0,
+              minute: 0,
+              second: 0,
+              millisecond: 0,
+            });
+          } else {
+            timestr = moment(timestr).set({
+              hour: currentItem.strDefault === '1' ? 24 : 0,
+              minute: 0,
+              second: 0,
+              millisecond: 0,
+            });
+          }
+        } else if (column.type === 46) {
+          timestr = moment('2000/1/1 ' + timestr);
+        }
+        return timestr;
+      }
+    }
+  };
+  let value = '';
+
+  if (currentItem.enumDefault === 1) {
+    let startTime = getTime(currentItem.sourceControlId, 'start');
+    let endTime = getTime(currentItem.dataSource, 'end');
+    const startControl = _.find(data, item => item.controlId === currentItem.sourceControlId.slice(1, -1)) || {};
+    const endControl = _.find(data, item => item.controlId === currentItem.dataSource.slice(1, -1)) || {};
+    if (startControl.type === 46 && endControl.type !== 46) {
+      startTime = moment(endTime).format('YYYY-MM-DD') + moment(startTime).format(' HH:mm:ss');
+    } else if (endControl.type === 46 && startControl.type !== 46) {
+      endTime = moment(startTime).format('YYYY-MM-DD') + moment(endTime).format(' HH:mm:ss');
+    }
+    const weekday = currentItem.advancedSetting.weekday || '1234567';
+    const unit = parseInt(currentItem.unit);
+
+    if (!startTime || !endTime) {
+      return;
+    }
+
+    // 天、时、分 工作日的逻辑
+    if (unit < 4 && weekday.length < 7) {
+      // 是否负数
+      const isNegative = moment(endTime) < moment(startTime) ? -1 : 1;
+
+      if (isNegative < 0) {
+        [endTime, startTime] = [startTime, endTime];
+      }
+
+      // 相差天数
+      let timeDiff = moment(moment(endTime).format('YYYY-MM-DD')).diff(moment(startTime).format('YYYY-MM-DD'), 'd');
+
+      // 计算出整数周
+      const weekendCount = Math.floor(timeDiff / 7);
+
+      if (weekendCount) {
+        switch (unit) {
+          case 1:
+            value = weekendCount * weekday.length * 24 * 60;
+            break;
+          case 2:
+            value = weekendCount * weekday.length * 24;
+            break;
+          case 3:
+            value = weekendCount * weekday.length;
+            break;
+        }
+      }
+
+      let weekDayHour = 0;
+      for (let i = 0; i <= timeDiff % 7; i++) {
+        const newStart = moment(startTime).add(i, 'd');
+        const day = newStart.day();
+
+        if (_.includes(weekday.split(''), (day === 0 ? 7 : day).toString())) {
+          // 是同一天
+          if (moment(startTime).isSame(endTime, 'd')) {
+            value = moment(endTime).diff(startTime, TIME_UNIT[currentItem.unit] || 'm', true);
+          } else {
+            if (i !== timeDiff % 7) {
+              weekDayHour += moment(moment(newStart).add(1, 'd').format('YYYY-MM-DD')).diff(
+                i === 0 ? newStart : newStart.format('YYYY-MM-DD'),
+                TIME_UNIT[currentItem.unit] || 'm',
+                true,
+              );
+            } else {
+              weekDayHour += moment(newStart.format('YYYY-MM-DD') + moment(endTime).format(' HH:mm')).diff(
+                moment(newStart).format('YYYY-MM-DD'),
+                TIME_UNIT[currentItem.unit] || 'm',
+                true,
+              );
+            }
+          }
+        }
+      }
+
+      value = (value + weekDayHour) * isNegative;
+    } else {
+      value = moment(endTime).diff(startTime, TIME_UNIT[currentItem.unit] || 'm', true);
+    }
+    value = handleDotAndRound(currentItem, value);
+  } else if (currentItem.enumDefault === 2) {
+    let dateColumnType = 0;
+    let formatMode = 'YYYY-MM-DD HH:mm:ss';
+    let formulaResult;
+    let date;
+    let hasUndefinedColumn;
+    if (!currentItem.sourceControlId) {
+      return;
+    } else if (currentItem.sourceControlId === '$ctime$') {
+      date = recordCreateTime || new Date();
+    } else if (currentItem.sourceControlId === '$utime$') {
+      date = new Date();
+    } else if (!isNaN(new Date(currentItem.sourceControlId))) {
+      date = currentItem.sourceControlId;
+    } else {
+      const column = _.find(data, item => item.controlId === currentItem.sourceControlId.slice(1, -1));
+      if (!column) {
+        return;
+      } else {
+        dateColumnType = column.type;
+        try {
+          formatMode = getShowFormat(column);
+        } catch (err) { }
+        date = formatColumnToText(column, true, true);
+      }
+    }
+    const expression = currentItem.dataSource.replace(/\$.+?\$/g, matched => {
+      const matchedControlId = matched.match(/\$(.+?)\$/)[1];
+      const matchedColumn = _.find(data, item => item.controlId === matchedControlId);
+
+      if (!matchedColumn) {
+        hasUndefinedColumn = true;
+        return undefined;
+      }
+
+      if (_.includes([9, 10, 11], matchedColumn.type)) {
+        return getControlValue(data, currentItem, matchedControlId);
+      }
+
+      if (matchedColumn.type === 46) {
+        const [h, m, s] = moment(matchedColumn.value, 'HH:mm:ss').format('HH:mm:ss').split(':').map(Number);
+        return `${h}h+${m}m+${s}s`;
+      }
+
+      if (_.isUndefined(matchedColumn.value) || matchedColumn.value === '') {
+        hasUndefinedColumn = true;
+      }
+
+      return parseFloat(formatColumnToText(matchedColumn, true, true), 10);
+    });
+    formulaResult = hasUndefinedColumn ? {} : calcDate(date ? moment(date, formatMode) : '', expression);
+    value = formulaResult.error || hasUndefinedColumn ? '' : formulaResult.result.format('YYYY-MM-DD HH:mm:ss');
+  } else if (currentItem.enumDefault === 3) {
+    const unit = TIME_UNIT[currentItem.unit] || 'd';
+    let today = moment();
+    let time = moment(getTime(currentItem.sourceControlId, 'start'));
+    if (!today || !time) {
+      return;
+    }
+    if (
+      currentItem.advancedSetting.dateformulatype === '1' ||
+      _.isUndefined(currentItem.advancedSetting.dateformulatype)
+    ) {
+      value = String(moment(time).diff(today, unit, true));
+    } else {
+      value = String(moment(today).diff(time, unit, true));
+    }
+    value = handleDotAndRound(currentItem, value);
+  }
+
+  return value;
+};
+
+// 获取控件的值（处理特殊选项控件）
+// objValue是外层新值，覆盖obj.value
+const getControlValue = (data, currentItem, controlId, objValue) => {
+  const obj = _.find(data, o => o.controlId === controlId) || {};
+  const value = objValue || obj.value;
+  const isDynamicsrcFromOtherSheet = _.get(obj, 'advancedSetting.dynamicsrcFromOtherSheet');
+
+  // Independent option sets store different keys even when their labels match.
+  // Resolve selected source keys to target keys before writing the default.
+  if (
+    _.includes([9, 10, 11], obj.type) && _.includes([9, 10, 11], currentItem.type) &&
+    !isDynamicsrcFromOtherSheet && !_.get(currentItem, 'advancedSetting.dynamicsrcFromOtherSheet')
+  ) {
+    return mapOptionDefaultValue(obj, currentItem, value);
+  }
+
+  if (
+    _.includes([9, 10, 11], obj.type) &&
+    (_.includes([6, 8, 28, 31], currentItem.type) || (currentItem.type === 38 && currentItem.enumDefault === 2))
+  ) {
+    // 选项控件的分值可以被数值类控件引用
+    if (!safeParse(value || '[]').length) return '';
+
+    let cValue = 0;
+    safeParse(value || '[]').forEach(key => {
+      // 新增的项默认0
+      cValue += key.indexOf('add_') > -1 || !obj.enumDefault ? 0 : obj.options.find(o => o.key === key).score;
+    });
+
+    return cValue;
+  }
+  if (_.includes([9, 10, 11], currentItem.type) && obj.type === 2) {
+    if (!currentItem.advancedSetting.dynamicsrcFromOtherSheet) {
+      const option = _.find(currentItem.options, { value: value });
+      const other = _.find(currentItem.options, { key: 'other' });
+      if (option) { // 如果找到匹配的选项。选中匹配的项
+        return `[${JSON.stringify(option.key)}]`;
+      } else if (currentItem.advancedSetting.allowadd === '1') { // 否则判断是否可以新增选项
+        return `[${JSON.stringify('add_' + value)}]`;
+      } else if (other && !other.isDeleted) { // 否则判断是否有其它选项
+        return `[${JSON.stringify('other:' + value)}]`;
+      } else {
+        return '[]';
+      }
+    }
+    return `[${JSON.stringify(value) || ''}]`;
+  }
+  return _.isUndefined(value) ? '' : value;
+};
+
+// 检测必填
+export const checkRequired = item => {
+  let errorType = '';
+
+  if (
+    item.required &&
+    ((item.type !== 6 ? !item.value : isNaN(parseFloat(item.value))) ||
+      (_.isString(item.value) && !item.value.trim()) ||
+      (_.includes([9, 10, 11], item.type) && !safeParse(item.value).length) ||
+      (item.type === 14 &&
+        ((_.isArray(safeParse(item.value)) && !safeParse(item.value).length) ||
+          (!_.isArray(safeParse(item.value)) &&
+            !safeParse(item.value).attachments.length &&
+            !safeParse(item.value).knowledgeAtts.length &&
+            !safeParse(item.value).attachmentData.length))) ||
+      (_.includes([21, 26, 27, 29, 35, 48], item.type) &&
+        _.isArray(safeParse(item.value)) &&
+        !safeParse(item.value).length) ||
+      (item.type === 29 && typeof item.value === 'string' && item.value.startsWith('deleteRowIds')) ||
+      (item.type === 34 &&
+        ((item.value.rows && !filterEmptyChildTableRows(item.value.rows).length) || item.value === '0')) ||
+      (item.type === 36 && item.value === '0'))
+  ) {
+    errorType = FORM_ERROR_TYPE.REQUIRED;
+  }
+
+  return errorType;
+};
+
+// 验证必填及格式
+export const onValidator = ({ item, data, masterData, ignoreRequired, verifyAllControls }) => {
+  let errorType = '';
+  let errorText = '';
+
+  if (!item.hidden && (!item.disabled || verifyAllControls)) {
+    errorType = checkRequired(item);
+
+    if (!errorType) {
+      const value = (item.value || '').toString().trim();
+
+      // 手机
+      if (item.type === 3) {
+        const iti = initIntlTelInput();
+        iti.setNumber(value);
+        // 香港6262开头不识别特殊处理
+        // 中国电话特殊处理
+        errorType =
+          !value ||
+            (iti.isValidNumber() && _.get(iti.getSelectedCountryData(), 'dialCode') === '86'
+              ? specialTelVerify(_.startsWith(value, '+86') ? value : '+86' + value)
+              : iti.isValidNumber() || specialTelVerify(value))
+            ? ''
+            : FORM_ERROR_TYPE.MOBILE_PHONE;
+      }
+
+      // 座机
+      if (item.type === 4) {
+        errorType = !value || Validator.isTelPhoneNumber(value) ? '' : FORM_ERROR_TYPE.TEL_PHONE;
+      }
+
+      // 邮箱
+      if (item.type === 5) {
+        errorType = !value || Validator.isEmailAddress(value) ? '' : FORM_ERROR_TYPE.EMAIL;
+      }
+
+      // 证件
+      if (item.type === 7) {
+        if (!value) {
+          errorType = '';
+        } else if (item.enumDefault === 1 && !Validator.isIdCardNumber(value)) {
+          errorType = FORM_ERROR_TYPE.ID_CARD;
+        } else if (item.enumDefault === 2 && !Validator.isPassportNumber(value)) {
+          errorType = FORM_ERROR_TYPE.PASSPORT;
+        } else if (item.enumDefault === 3 && !Validator.isHkPassportNumber(value)) {
+          errorType = FORM_ERROR_TYPE.HK_PASSPORT;
+        } else if (item.enumDefault === 4 && !Validator.isTwPassportNumber(value)) {
+          errorType = FORM_ERROR_TYPE.TW_PASSPORT;
+        }
+      }
+
+      // 文本
+      if (item.type === 2) {
+        if (item.advancedSetting && item.advancedSetting.regex) {
+          let reg;
+          try {
+            reg = new RegExp(safeParse(item.advancedSetting.regex).regex, 'gm');
+          } catch (error) {
+            console.log(error);
+          }
+          // 无值或正则配置不对不校验，正则匹配成功不报错
+          errorType = !value || !reg || reg.test(value) ? '' : FORM_ERROR_TYPE.CUSTOM;
+        }
+        if (!errorType) {
+          errorType = getRangeErrorType(item);
+        }
+      }
+
+      if (_.includes([6, 8, 10], item.type)) {
+        errorType = getRangeErrorType(item);
+      }
+
+      // 日期 || 日期时间
+      if (_.includes([15, 16], item.type)) {
+        const allowweek = item.advancedSetting.allowweek || '1234567';
+        const timeRange = parseAllowedTimeRange(item.advancedSetting.allowtime);
+        const min = item.advancedSetting.min;
+        const max = item.advancedSetting.max;
+
+        if (!value) {
+          errorType = '';
+        } else {
+          if (min || max) {
+            const minDate = min
+              ? getDynamicValue(data, Object.assign({}, item, { advancedSetting: { defsource: min } }), masterData)
+              : '';
+            const maxDate = max
+              ? getDynamicValue(data, Object.assign({}, item, { advancedSetting: { defsource: max } }), masterData)
+              : '';
+
+            if ((minDate && moment(value) < moment(minDate)) || (maxDate && moment(value) > moment(maxDate))) {
+              errorType = FORM_ERROR_TYPE.DATE_TIME_RANGE;
+              errorText = FORM_ERROR_TYPE_TEXT.DATE_TIME_RANGE(value, minDate, maxDate);
+            }
+          }
+          if (allowweek.indexOf(moment(value).day() === 0 ? '7' : moment(value).day()) === -1 && !errorType) {
+            errorType = FORM_ERROR_TYPE.DATE;
+          }
+          if (!errorType && timeRange) {
+            const [start, end] = timeRange;
+            const time = moment(value).format('HH:mm');
+            if (compareWithTime(time, start, 'isBefore') || compareWithTime(time, end, 'isAfter')) {
+              errorType = FORM_ERROR_TYPE.DATE_TIME;
+            }
+          }
+        }
+      }
+
+      // 时间
+      if (item.type === 46) {
+        const min = item.advancedSetting.min;
+        const max = item.advancedSetting.max;
+
+        if (!value) {
+          errorType = '';
+        } else if (min || max) {
+          const minDate = min
+            ? getDynamicValue(data, Object.assign({}, item, { advancedSetting: { defsource: min } }), masterData)
+            : '';
+          const maxDate = max
+            ? getDynamicValue(data, Object.assign({}, item, { advancedSetting: { defsource: max } }), masterData)
+            : '';
+
+          if (
+            (minDate && compareWithTime(value, minDate, 'isBefore')) ||
+            (maxDate && compareWithTime(value, maxDate, 'isAfter'))
+          ) {
+            errorType = FORM_ERROR_TYPE.DATE_TIME_RANGE;
+            errorText = FORM_ERROR_TYPE_TEXT.DATE_TIME_RANGE(value, minDate, maxDate, true);
+          }
+        }
+      }
+
+      // 其他选项必填
+      if (_.includes([9, 10, 11], item.type) && !ignoreRequired) {
+        const hasOtherOption = _.find(item.options, i => i.key === 'other' && !i.isDeleted);
+        const selectOther = /^\[.*\]$/.test(item.value)
+          ? _.find(safeParse(item.value || '[]'), i => _.includes(['other'], (i || '')))
+          : false;
+        if (
+          hasOtherOption &&
+          _.get(item.advancedSetting, 'otherrequired') === '1' &&
+          selectOther &&
+          !(item.isSubList && item.type === 10)
+        ) {
+          if (selectOther === 'other' || !_.replace(selectOther, 'other:', '')) {
+            errorType = FORM_ERROR_TYPE.OTHER_REQUIRED;
+            errorText = FORM_ERROR_TYPE_TEXT.OTHER_REQUIRED(item);
+          }
+        }
+      }
+    }
+
+    if (isRelateRecordTableControl(item, { ignoreInFormTable: true })) {
+      errorType = '';
+    }
+
+    if (item.type === 34) {
+      const { min, max, enablelimit } = item.advancedSetting;
+      if (String(enablelimit) === '1') {
+        const rowsLength = Number(
+          (_.get(item, 'value.rows') && filterEmptyChildTableRows(item.value.rows).length) ||
+          (!_.isObject(item.value) ? item.value : 0) ||
+          0,
+        );
+        if (_.isNumber(rowsLength) && !_.isNaN(rowsLength)) {
+          if (_.isNumber(Number(min)) && !_.isNaN(Number(min)) && rowsLength < Number(min)) {
+            errorType = FORM_ERROR_TYPE.CHILD_TABLE_ROWS_LIMIT;
+          } else if (_.isNumber(Number(max)) && !_.isNaN(Number(max)) && rowsLength > Number(max)) {
+            errorType = FORM_ERROR_TYPE.CHILD_TABLE_ROWS_LIMIT;
+          }
+        }
+      }
+    }
+  }
+
+  if (errorType && !errorText) {
+    errorText =
+      typeof FORM_ERROR_TYPE_TEXT[errorType] !== 'string'
+        ? FORM_ERROR_TYPE_TEXT[errorType](item)
+        : FORM_ERROR_TYPE_TEXT[errorType];
+  }
+
+  return { errorType, errorText };
+};
+
+/**
+ * 自定义字段数据格式化
+ * @param {string} projectId 网络id
+ * @param {[]} data 数据源
+ * @param {[]} rules 业务规则
+ * @param {boolean} isCreate 是否创建
+ * @param {boolean} disabled 是否全部禁用
+ * @param {boolean} ignoreLock 去除锁定
+ * @param {boolean} ignoreRequired 去除其他选项的必填
+ * @param {boolean} verifyAllControls 验证所有可见控件
+ * @param {string} recordCreateTime 记录创建时间，编辑的时候会用到
+ * @param {string} masterRecordRowId 主记录的id 编辑时用的
+ * @param {[]} masterData 主记录的数据源
+ * @param {number} from 来源参考config.js中的FROM
+ * @param {[]} searchConfig 查询的配置
+ * @param {object} embedData 嵌入参数
+ * @param {function} onAsyncChange 异步更新
+ * @param {function} updateLoadingItems 异步更新的控件更新父级 子表用
+ * @param {function} activeTrigger 主动触发保存 汇总字段这类引起的
+ */
+export default class DataFormat {
+  constructor({
+    projectId = '',
+    isCharge,
+    appId,
+    worksheetId,
+    recordId,
+    instanceId,
+    workId,
+    setSubListStore,
+    requestPool,
+    abortController,
+    data = [],
+    rules = [],
+    isCreate = false,
+    disabled = false,
+    ignoreLock = false,
+    ignoreRequired = false,
+    verifyAllControls = false,
+    controlProps = {},
+    recordCreateTime = '',
+    masterRecordRowId = '',
+    masterData,
+    from = FROM.DEFAULT,
+    storeCenter,
+    searchConfig = [],
+    embedData = {},
+    onAsyncChange = () => { },
+    updateLoadingItems = () => { },
+    activeTrigger = () => { },
+  }) {
+    this.abortController = abortController;
+    this.disabled = disabled;
+    this.isCharge = isCharge;
+    this.appId = appId;
+    this.projectId = projectId;
+    this.worksheetId = worksheetId;
+    this.recordId = recordId;
+    this.instanceId = instanceId;
+    this.workId = workId;
+
+    this.masterRecordRowId = masterRecordRowId;
+    this.data = _.cloneDeep(data);
+    this.masterData = masterData;
+    this.embedData = embedData;
+    this.loadingInfo = {};
+    this.controlIds = [];
+    this.ruleControlIds = [];
+    this.errorItems = [];
+    this.recordCreateTime = recordCreateTime;
+    this.from = from;
+    this.searchConfig = searchConfig;
+    this.onAsyncChange = onAsyncChange;
+    this.updateLoadingItems = updateLoadingItems;
+    this.activeTrigger = activeTrigger;
+    this.loopList = [];
+    this.isMobile = browserIsMobile();
+
+    this.requestPool = requestPool || createRequestPool({ abortController });
+
+    const departmentIds = [];
+    const locationIds = [];
+    const organizeIds = [];
+    const isInit = true;
+    this.storeCenter = storeCenter || {};
+
+    // store 挂载
+    this.data.forEach(item => {
+      if (item.hidden) return;
+      if (item.type === 34 && setSubListStore && !item.store) {
+        // item.store = this.getControlStore(item);
+      } else if (
+        !this.isMobile &&
+        item.type === 29 &&
+        includes(['2', '5', '6'], get(item, 'advancedSetting.showtype')) &&
+        !item.store
+      ) {
+        item.store = this.getControlStore(item);
+      }
+    });
+    // 新建初始化
+    if (isCreate) {
+      function isRelateRecordWithStaticValue(control) {
+        if (control.type !== 29) return false;
+        let sources = _.get(control, 'advancedSetting.defsource');
+        if (typeof sources === 'string') {
+          try {
+            sources = JSON.parse(sources);
+          } catch (error) {
+            return false;
+          }
+        }
+        return (
+          Array.isArray(sources) &&
+          sources.some(
+            item =>
+              _.isPlainObject(item) &&
+              !item.cid &&
+              !item.rcid &&
+              item.staticValue !== undefined &&
+              item.staticValue !== null &&
+              item.staticValue !== '',
+          )
+        );
+      }
+      const dataForInit = this.data
+        .filter(isRelateRecordWithStaticValue)
+        .concat(this.data.filter(c => !isRelateRecordWithStaticValue(c)));
+      dataForInit.forEach(item => {
+        if (item.value) {
+          this.updateDataSource({ controlId: item.controlId, value: item.value, notInsertControlIds: true, isInit });
+        } else if (item.advancedSetting && item.advancedSetting.defaultfunc && item.type !== 30) {
+          if (_.get(safeParse(item.advancedSetting.defaultfunc), 'type') === 'javascript') {
+            asyncUpdateMdFunction({
+              formData: this.data,
+              fnControl: item,
+              masterData: this.masterData,
+              update: v => {
+                this.updateDataSource({
+                  controlId: item.controlId,
+                  value: v,
+                  isInit,
+                });
+                this.onAsyncChange({
+                  controlId: item.controlId,
+                  value: v,
+                });
+              },
+            });
+          } else {
+            const value = calcDefaultValueFunction({
+              formData: this.data,
+              masterData: this.masterData,
+              fnControl: item,
+            });
+            if (value) {
+              this.updateDataSource({ controlId: item.controlId, value, isInit });
+            }
+          }
+        } else if (item.advancedSetting && item.advancedSetting.defsource && item.type !== 30) {
+          const value = getDynamicValue(this.data, item, this.masterData);
+
+          if (value) {
+            this.updateDataSource({ controlId: item.controlId, value, isInit });
+          }
+        } else if (
+          item.type === 38 &&
+          item.enumDefault === 3 &&
+          item.sourceControlId &&
+          item.sourceControlId[0] !== '$'
+        ) {
+          const unit = TIME_UNIT[item.unit] || 'd';
+          const today = moment().startOf(unit);
+          const time = moment(item.sourceControlId);
+          if (item.advancedSetting.dateformulatype === '1' || _.isUndefined(item.advancedSetting.dateformulatype)) {
+            item.value = String(Math.floor(moment(time).diff(today, unit)));
+          } else {
+            item.value = String(Math.floor(moment(today).diff(time, unit)));
+          }
+        } else if (
+          item.type === 38 &&
+          item.sourceControlId &&
+          item.sourceControlId[0] !== '$' &&
+          item.dataSource &&
+          item.dataSource[0] !== '$'
+        ) {
+          const unit = TIME_UNIT[item.unit] || 'd';
+          const end = moment(item.dataSource);
+          const start = moment(item.sourceControlId);
+          item.value = String(Math.floor(end.diff(start, unit)));
+        }
+
+        // 部门控件默认值当前用户
+        if (item.type === 27 && item.advancedSetting.defsource) {
+          safeParse(item.advancedSetting.defsource)
+            .filter(obj => obj.isAsync && obj.staticValue)
+            .forEach(obj => {
+              // 当前用户所在的部门
+              if (_.includes(['current', 'user-departments'], safeParse(obj.staticValue).departmentId)) {
+                departmentIds.push(item.controlId);
+              }
+            });
+        }
+
+        // 组织角色控件默认值当前用户所在组织角色
+        if (item.type === 48 && item.advancedSetting && item.advancedSetting.defsource) {
+          safeParse(item.advancedSetting.defsource)
+            .filter(obj => obj.isAsync && obj.staticValue)
+            .forEach(obj => {
+              // 当前用户所在的部门
+              if (_.includes(['current', 'user-role'], safeParse(obj.staticValue).organizeId)) {
+                organizeIds.push(item.controlId);
+              }
+            });
+        }
+
+        // 定位控件默认选中当前位置
+        if (item.type === 40 && item.default === '1') {
+          locationIds.push(item.controlId);
+        }
+
+        // 公式设置视为0配置
+        if (item.type === 31 && item.advancedSetting && item.advancedSetting.nullzero === '1') {
+          this.updateDataSource({ controlId: item.controlId, value: item.value, isInit });
+        }
+      });
+    }
+
+    if (!(isCreate || ignoreLock) && checkRuleLocked(rules, this.data, _.get(this.embedData, 'recordId'))) {
+      disabled = true;
+    }
+
+    this.data.forEach(item => {
+      item.advancedSetting = item.advancedSetting || {};
+      item.dataSource = item.dataSource || '';
+      item.disabled = !!disabled || item.disabled;
+      item.fieldPermission = _.includes(SYSTEM_ENUM, item.controlId)
+        ? '0' + (item.fieldPermission || '111').slice(-2)
+        : item.fieldPermission;
+      item.defaultState = {
+        required: item.required,
+        controlPermissions: item.controlPermissions,
+        fieldPermission: item.fieldPermission,
+        showControls: item.showControls,
+      };
+      (item.relationControls || []).forEach(c => {
+        c.defaultState = {
+          required: c.required,
+          controlPermissions: c.controlPermissions,
+          fieldPermission: c.fieldPermission,
+        };
+      });
+
+      // 处理老数据关联列表去除必填
+      if (item.type === 29 && item.advancedSetting.showtype === '2') {
+        item.required = false;
+      }
+
+      // 备注控件处理数据
+      if (item.type === 10010) {
+        item.disabled = true;
+        item.value = item.dataSource;
+      }
+
+      // 嵌入iframe
+      if (item.type === 45) {
+        if (item.enumDefault === 1 && item.dataSource) {
+          item.value = parseValueIframe(this.data, item, this.masterData, this.embedData);
+        }
+      }
+
+      const { errorType, errorText } = onValidator({ item, data, masterData, ignoreRequired, verifyAllControls });
+
+      if (errorType) {
+        _.remove(this.errorItems, obj => obj.controlId === item.controlId);
+        this.errorItems.push({
+          controlId: item.controlId,
+          errorType,
+          errorText,
+          showError: false,
+        });
+      }
+    });
+
+    // 获取当前用户所在的部门
+    this.getCurrentDepartment(departmentIds);
+    // 获取当前位置
+    this.getCurrentLocation(locationIds);
+    // 获取当前用户所在组织角色
+    this.getCurrentOrgRole(organizeIds);
+
+    //新建记录初始时,固定值全走
+    if (this.searchConfig.length > 0 && isCreate) {
+      this.updateDataBySearchConfigs({ searchType: 'init' });
+    }
+    if (this.searchConfig.length > 0) {
+      // 仅更新选项
+      this.updateOptionsBySearchConfigs({ searchType: 'init' });
+    }
+  }
+
+
+  getControlStore(control) {
+    const { appId, recordId, instanceId, workId, worksheetId, from } = this;
+    let store = this.storeCenter[control.controlId];
+    if (store) {
+      return store;
+    }
+    if (control.type === 34) {
+      // store = generateSubListStore(control, {
+      //   from,
+      //   isCharge: this.isCharge,
+      //   appId,
+      //   relationWorksheetId: worksheetId,
+      //   recordId,
+      //   instanceId,
+      //   workId,
+      // });
+    } else if (control.type === 29) {
+      store = generateRelateRecordTableStore(control, {
+        appId,
+        from,
+        isCharge: this.isCharge,
+        recordId,
+        allowEdit: !this.disabled,
+        worksheetId,
+        formData: this.data,
+        instanceId,
+        workId,
+      });
+    }
+    // generateRelateRecordTableStore
+    if (!store) {
+      console.error('create store fail!');
+      return;
+    }
+    this.storeCenter[control.controlId] = store;
+    return store;
+  }
+
+  /**
+ * 直接更新字段值，不触发任何其他逻辑
+ */
+  setControlItemValue(controlId, value) {
+    const targetControl = find(this.data, { controlId });
+    if (targetControl) {
+      targetControl.value = value;
+    }
+  }
+
+  /**
+   * 更新数据
+   */
+  updateDataSource({
+    controlId,
+    value,
+    notInsertControlIds = false,
+    removeUniqueItem = () => { },
+    data,
+    isInit = false,
+    searchByChange = false,
+  }) {
+    this.asyncControls = {};
+    try {
+      const updateSource = (controlId, value, currentSearchByChange) => {
+        this.data.forEach(item => {
+          if (item.controlId === controlId) {
+            // 子表被动赋值
+            // if (item.type === 34 && !item.isSubList) {
+            //   let loading = true;
+            //   try {
+            //     loading = item.store.getState().baseLoading;
+            //   } catch (err) { }
+            //   const params = {
+            //     recordId: this.recordId,
+            //     masterData: {
+            //       worksheetId: this.worksheetId,
+            //       formData: this.data,
+            //     },
+            //     abortController: this.abortController,
+            //   };
+            //   if (_.get(value, 'action') === 'append') {
+            //     params.staticRows = value.rows;
+            //     params.type = 'append';
+            //   } else if (_.get(value, 'action') === 'clearAndSet') {
+            //     params.staticRows = value.rows;
+            //   } else if (typeof value === 'string' && !_.isEmpty(safeParse(value))) {
+            //     const parsedRows = safeParse(value);
+            //     params.staticRows = parsedRows;
+            //   }
+            //   if (params.staticRows) {
+            //     if (loading) {
+            //       item.store.waitList.push(() => {
+            //         setRowsFromStaticRows({
+            //           ...params,
+            //           triggerSubListControlValueChange: controlValue => {
+            //             this.updateDataSource({
+            //               controlId: item.controlId,
+            //               value: controlValue,
+            //             });
+            //             this.onAsyncChange({
+            //               controlId: item.controlId,
+            //               value: controlValue,
+            //             });
+            //           },
+            //         })(item.store.getState, item.store.dispatch);
+            //       });
+            //       if (!item.store.initialized) {
+            //         item.store.init();
+            //       }
+            //     } else {
+            //       setRowsFromStaticRows(params)(item.store.getState, item.store.dispatch);
+            //     }
+            //     this.controlIds.push(controlId);
+            //     return;
+            //   }
+            // }
+            // 表单内关联表格组件被动赋值
+            if (
+              !this.isMobile &&
+              !this.recordId &&
+              item.type === 29 &&
+              !item.isSubList &&
+              includes(
+                [
+                  String(RELATE_RECORD_SHOW_TYPE.TABLE),
+                  String(RELATE_RECORD_SHOW_TYPE.TAB_TABLE),
+                  String(RELATE_RECORD_SHOW_TYPE.LIST),
+                ],
+                item.advancedSetting.showtype,
+              )
+            ) {
+              if (String(value || '').startsWith('[')) {
+                try {
+                  const records = safeParse(value, 'array').filter(r => r.sid || r.sourcevalue);
+                  item.relationRecordData = records;
+                  item.store.dispatch({
+                    type: 'UPDATE_RECORDS',
+                    records: records.map(r => r.row || safeParse(r.sourcevalue)),
+                  });
+                  value = records.length || '';
+                } catch (err) {
+                  value = '';
+                }
+              } else if (value === 'deleteRowIds: all') {
+                item.relationRecordData = [];
+                item.store.dispatch({
+                  type: 'UPDATE_RECORDS',
+                  records: [],
+                });
+                value = '';
+              }
+            }
+
+            item.value = value;
+
+            // 等级控件
+            if (item.type === 28) {
+              const maxCount = (item.advancedSetting || {}).max || (item.enumDefault === 1 ? 5 : 10);
+              item.value = Math.min(parseInt(Number(value || 0)), maxCount);
+            }
+
+            // 关联记录
+            if (item.type === 29) {
+              this.getCurrentRelateData(item);
+            }
+
+            // 日期
+            if (_.includes([15, 16], item.type) && value) {
+              const { formatMode } = getDatePickerConfigs(item);
+              item.value = moment(value, formatMode).format(item.type === 15 ? 'YYYY-MM-DD' : 'YYYY-MM-DD HH:mm:ss');
+            }
+
+            // 工作表查询
+            const needSearch = this.getFilterConfigs(item, 'onBlur');
+            if (currentSearchByChange ? unTextSearch(item) : needSearch.length > 0) {
+              this.updateDataBySearchConfigs({ control: item, searchType: 'onBlur' });
+            }
+            const needSearchOptions = this.getFilterConfigsForOptions(item, 'onBlur');
+            if (currentSearchByChange ? unTextSearch(item) : needSearchOptions.length > 0) {
+              this.updateOptionsBySearchConfigs({ control: item, searchType: 'onBlur' });
+            }
+
+            removeUniqueItem(controlId);
+            _.remove(this.errorItems, obj => obj.controlId === item.controlId && !obj.errorMessage);
+
+            const { errorType, errorText } = onValidator({
+              item,
+              data: this.data,
+              masterData: this.masterData,
+              verifyAllControls: this.from === 21 && browserIsMobile() ? true : undefined,
+            });
+
+            if (errorType) {
+              this.errorItems.push({
+                controlId: item.controlId,
+                errorType,
+                errorText,
+                showError: true,
+              });
+            }
+
+            //规则变更id集合
+            if (!_.includes(this.ruleControlIds, controlId) && !isInit) {
+              this.ruleControlIds.push(controlId);
+            }
+
+            // 变更控件的id集合
+            if (
+              // !_.includes([25, 30, 31, 32, 33, 37], item.type) &&
+              !_.includes([25, 30, 32, 33], item.type) && // 公式和汇总数据要保存到后端
+              !_.includes(this.controlIds, controlId) &&
+              !notInsertControlIds
+            ) {
+              this.controlIds.push(controlId);
+              this.activeTrigger();
+            }
+          }
+        });
+      };
+      const updateControlData = (controlId, data) => {
+        this.data.forEach(item => {
+          if (controlId === item.controlId) {
+            item.data = data;
+          }
+        });
+      };
+      const depthUpdateData = (controlId, depth, value) => {
+        const currentItem = _.find(this.data, item => item.controlId === controlId);
+        if (!this.recordId && currentItem && currentItem.type === 37 && currentItem.sourceWorksheetDeleted) {
+          updateSource(controlId, '');
+          return;
+        }
+        let currentSearchByChange = depth === 0 ? searchByChange : false;
+        // onChange主动更新，清空循环列表
+        if (currentSearchByChange) {
+          this.loopList = [];
+        }
+
+        // 最多递归5层
+        if (depth > 5) {
+          updateSource(controlId, '');
+          return;
+        }
+
+        // 更新当前的控件值
+        if (value === undefined) {
+          //由默认值等引起的更新
+          currentSearchByChange = false;
+          // 大写金额控件
+          if (currentItem.type === 25) {
+            value = nzh.cn
+              .toMoney(_.find(this.data, item => item.controlId === currentItem.dataSource.slice(1, -1)).value || '')
+              .substring(3);
+          }
+
+          // 他表字段
+          if (currentItem.type === 30) {
+            value = getOtherWorksheetFieldValue({
+              data: this.data,
+              dataSource: currentItem.dataSource,
+              sourceControlId: currentItem.sourceControlId,
+            });
+          }
+
+          // 公式控件
+          if (currentItem.type === 31) {
+            const formulaResult = parseNewFormula(this.data, currentItem);
+            value = formulaResult.error || formulaResult.columnIsUndefined ? '' : formulaResult.result;
+          }
+
+          // 文本组合处理
+          if (currentItem.type === 32) {
+            value = currentItem.dataSource.replace(/\$.+?\$/g, matched => {
+              const controlId = matched.match(/\$(.+?)\$/)[1];
+              let singleControl = _.find(this.data, item => item.controlId === controlId);
+
+              if (!singleControl) {
+                return '';
+              }
+
+              // 公式
+              if (singleControl.type === 31) {
+                let formulaResult = parseNewFormula(this.data, singleControl);
+                if (formulaResult.columnIsUndefined) {
+                  return '';
+                }
+                // 文本组合涉及百分比公式，特殊处理
+                if (
+                  singleControl.advancedSetting &&
+                  singleControl.advancedSetting.numshow === '1' &&
+                  formulaResult.result
+                ) {
+                  formulaResult.result = parseFloat(formulaResult.result) * 100;
+                }
+                return formulaResult.error || _.isNull(formulaResult.result)
+                  ? ''
+                  : `${formulaResult.result.toFixed(singleControl.dot)}${singleControl.unit}`;
+              }
+
+              return formatColumnToText(singleControl, true, true);
+            });
+          }
+
+          // 日期公式控件
+          if (currentItem.type === 38) {
+            value = parseDateFormula(this.data, currentItem, this.recordCreateTime);
+          }
+
+          // 动态默认值 函数
+          if (currentItem.advancedSetting && currentItem.advancedSetting.defaultfunc && currentItem.type !== 30) {
+            delete currentItem.advancedSetting.defsource;
+            if (_.get(safeParse(currentItem.advancedSetting.defaultfunc), 'type') === 'javascript') {
+              asyncUpdateMdFunction({
+                formData: this.data,
+                fnControl: currentItem,
+                masterData: this.masterData,
+                update: v => {
+                  this.updateDataSource({
+                    controlId: currentItem.controlId,
+                    value: v,
+                  });
+                  this.onAsyncChange({
+                    controlId: currentItem.controlId,
+                    value: v,
+                  });
+                },
+              });
+              return;
+            } else {
+              value = calcDefaultValueFunction({
+                formData: this.data,
+                masterData: this.masterData,
+                fnControl: currentItem,
+              });
+            }
+          }
+
+          // 动态默认值
+          if (currentItem.advancedSetting && currentItem.advancedSetting.defsource && currentItem.type !== 30) {
+            value = getDynamicValue(this.data, currentItem, this.masterData);
+          }
+
+          // 嵌入控件
+          if (currentItem.type === 45) {
+            if (currentItem.enumDefault === 1 && currentItem.dataSource) {
+              value = parseValueIframe(this.data, currentItem, this.masterData, this.embedData);
+            }
+          }
+
+          // 汇总
+          if (currentItem.type === 37) {
+            if (
+              currentItem.advancedSetting &&
+              currentItem.advancedSetting.filters &&
+              currentItem.advancedSetting.filters !== '[]'
+            ) {
+              return;
+            }
+            const sourceSheetControl = _.find(
+              this.data,
+              item => item.controlId === currentItem.dataSource.slice(1, -1),
+            );
+            if (!sourceSheetControl) {
+              return;
+            }
+            let records = [];
+            try {
+              if (sourceSheetControl.type === 29) {
+                if (sourceSheetControl.store) {
+                  const state = sourceSheetControl.store.getState();
+                  records = this.recordId
+                    ? state.records.concat(get(state, 'changes.addedRecords') || [])
+                    : state.records;
+                } else if (_.isArray(sourceSheetControl.value)) {
+                  records = sourceSheetControl.value;
+                } else if (sourceSheetControl.data) {
+                  records = sourceSheetControl.data;
+                } else {
+                  try {
+                    let parsedValue = safeParse(sourceSheetControl.value);
+                    if (_.isArray(parsedValue)) {
+                      records = parsedValue;
+                    }
+                  } catch (err) { }
+                }
+              } else if (sourceSheetControl.type === 34) {
+                records = (sourceSheetControl.value.rows || []).filter(row => !row.rowid.startsWith('empty'));
+              }
+            } catch (err) { }
+            if (!currentItem.sourceControlId) {
+              // 记录数量
+              value = records.length;
+            } else {
+              const sourceControl = _.find(
+                sourceSheetControl.relationControls,
+                c => c.controlId === currentItem.sourceControlId,
+              );
+              if (sourceControl) {
+                const valuesOfRecords = records.map(record => (record.row || record)[sourceControl.controlId]);
+                const noUndefinedValues = valuesOfRecords.filter(value => !_.isUndefined(value));
+                if (valuesOfRecords.length) {
+                  const isDate =
+                    _.includes([15, 16, 46], currentItem.type) ||
+                    (currentItem.type === 37 && _.includes([15, 16, 46], currentItem.enumDefault2));
+                  switch (currentItem.enumDefault) {
+                    case 13: // 已填
+                      value = valuesOfRecords.filter(c =>
+                        sourceControl.type === 36 ? c === '1' : !checkCellIsEmpty(c),
+                      ).length;
+                      break;
+                    case 14: // 未填
+                      value = valuesOfRecords.filter(c =>
+                        sourceControl.type === 36 ? c !== '1' : checkCellIsEmpty(c),
+                      ).length;
+                      break;
+                    case 5: // 求和
+                      value = _.sum(
+                        valuesOfRecords
+                          .map(v => v || 0)
+                          .map(v =>
+                            _.isNumber(parseFloat(v, 10)) && !_.isNaN(parseFloat(v, 10)) ? parseFloat(v, 10) : 0,
+                          ),
+                      );
+                      value = handleDotAndRound(currentItem, value, false);
+                      break;
+                    case 1: // 平均
+                      value =
+                        _.sum(
+                          noUndefinedValues.map(c =>
+                            _.isNumber(parseFloat(c, 10)) && !_.isNaN(parseFloat(c, 10)) ? parseFloat(c, 10) : 0,
+                          ),
+                        ) / noUndefinedValues.length;
+                      break;
+                    case 2: // 最大 最晚
+                      if (isDate) {
+                        if (currentItem.enumDefault2 === 46) {
+                          const maxDate = moment.max(
+                            noUndefinedValues.filter(_.identity).map(c => moment(c, 'HH:mm:ss')),
+                          );
+                          value = formatTimeValue(currentItem, false, maxDate);
+                        } else {
+                          const maxDate = _.max(
+                            noUndefinedValues.filter(_.identity).map(c => new Date(c || 0).getTime()),
+                          );
+                          const { formatMode, mode } = getDatePickerConfigs({
+                            type: currentItem.enumDefault2,
+                            advancedSetting: { showtype: currentItem.unit },
+                          });
+                          value = moment(maxDate).format(formatMode);
+                        }
+                      } else {
+                        value = _.max(
+                          noUndefinedValues.map(c =>
+                            _.isNumber(parseFloat(c, 10)) && !_.isNaN(parseFloat(c, 10)) ? parseFloat(c, 10) : 0,
+                          ),
+                        );
+                      }
+                      break;
+                    case 3: // 最小 最早
+                      if (isDate) {
+                        if (currentItem.enumDefault2 === 46) {
+                          const minDate = moment.min(
+                            noUndefinedValues.filter(_.identity).map(c => moment(c, 'HH:mm:ss')),
+                          );
+                          value = formatTimeValue(currentItem, false, minDate);
+                        } else {
+                          const minDate = _.min(
+                            noUndefinedValues.filter(_.identity).map(c => new Date(c || 0).getTime()),
+                          );
+                          const { formatMode } = getDatePickerConfigs({
+                            type: currentItem.enumDefault2,
+                            advancedSetting: { showtype: currentItem.unit },
+                          });
+                          value = moment(minDate).format(formatMode);
+                        }
+                      } else {
+                        value = _.min(
+                          noUndefinedValues.map(c =>
+                            _.isNumber(parseFloat(c, 10)) && !_.isNaN(parseFloat(c, 10)) ? parseFloat(c, 10) : 0,
+                          ),
+                        );
+                      }
+                      break;
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        updateSource(controlId, value, currentSearchByChange);
+
+        // 受影响的控件集合
+        const effectControls = _.filter(
+          this.data,
+          item =>
+            (item.dataSource || '').indexOf(controlId) > -1 ||
+            (item.type === 38 && (item.sourceControlId || '').indexOf(controlId) > -1) ||
+            (item.advancedSetting &&
+              item.advancedSetting.defsource &&
+              safeParse(item.advancedSetting.defsource).filter(
+                obj => ((!obj.rcid && obj.cid === controlId) || (obj.rcid === controlId && obj.cid)) && !obj.isAsync,
+              ).length) ||
+            ((item.advancedSetting && _.get(safeParse(item.advancedSetting.defaultfunc), 'expression')) || '').indexOf(
+              controlId,
+            ) > -1 ||
+            (item.type === 37 && controlId === (item.dataSource || '').slice(1, -1)),
+        );
+
+        // 受影响的异步更新控件集合
+        if (!this.asyncControls[controlId]) {
+          const ids = _.filter(
+            this.data,
+            item =>
+              item.advancedSetting &&
+              item.advancedSetting.defsource &&
+              safeParse(item.advancedSetting.defsource).filter(
+                obj => ((!obj.rcid && obj.cid === controlId) || (obj.rcid === controlId && obj.cid)) && obj.isAsync,
+              ).length,
+          );
+
+          if (ids.length) {
+            this.asyncControls[controlId] = ids;
+          }
+        }
+
+        // 递归更新受影响的控件
+        effectControls.forEach(({ controlId }) => {
+          depthUpdateData(controlId, depth + 1);
+        });
+      };
+
+      if (data) {
+        updateControlData(controlId, data);
+      }
+      depthUpdateData(controlId, 0, value);
+    } catch (err) {
+      console.error('UpdateSource Error:', err);
+      console.log('Error Control data:', controlId, value);
+    }
+
+    this.getAsyncData(isInit);
+  }
+
+  /**
+   * 获取数据
+   */
+  getDataSource() {
+    return this.data;
+  }
+
+  /**
+   * 获取变更的控件的id集合
+   */
+  getUpdateControlIds() {
+    return this.controlIds;
+  }
+
+  /**
+   * 获取业务规则变更的控件的id集合
+   */
+  getUpdateRuleControlIds() {
+    return this.ruleControlIds;
+  }
+
+  /**
+   * 初始化查询接口引起业务规则错误
+   */
+  isInitSearch(controlId, isInit) {
+    const effectBySearch = this.getFilterConfigs({}, 'init');
+    return isInit
+      ? !!_.find(effectBySearch, ef => ef.controlId === controlId) && !this.loadingInfo[controlId]
+      : !isInit;
+  }
+
+  /**
+   * 设置异常控件
+   */
+  setErrorControl(controlId, errorType, errorMessage, ruleItem = {}, isInit) {
+    const saveIndex = _.findIndex(
+      this.errorItems,
+      e =>
+        e.controlId === controlId &&
+        e.errorType === errorType &&
+        (ruleItem.ruleId ? e.ruleId === ruleItem.ruleId : true),
+    );
+
+    if (saveIndex > -1) {
+      // 移除业务规则错误提示|必填错误
+      if (!errorMessage) {
+        this.errorItems.splice(saveIndex, 1);
+      }
+    } else {
+      if (errorMessage && _.includes([FORM_ERROR_TYPE.RULE_REQUIRED, FORM_ERROR_TYPE.REQUIRED], errorType)) {
+        this.errorItems.push({
+          controlId,
+          errorType,
+          errorText: errorMessage,
+          showError: false,
+        });
+      }
+
+      if (this.isInitSearch(controlId, isInit) && errorMessage && errorType === FORM_ERROR_TYPE.RULE_ERROR) {
+        this.errorItems.push({
+          controlId,
+          errorType,
+          showError: ruleItem.hintType !== 1,
+          errorMessage,
+          ruleId: ruleItem.ruleId,
+        });
+      }
+    }
+  }
+
+  /**
+   * 获取异常控件
+   */
+  getErrorControls() {
+    return this.errorItems;
+  }
+
+  /**
+   * 设置控件loading状态
+   */
+  setLoadingInfo(controlIds, status) {
+    (_.isArray(controlIds) ? controlIds : [controlIds]).map(controlId => {
+      if (_.find(this.data, item => item.controlId === controlId)) {
+        this.loadingInfo[controlId] = status;
+      } else {
+        // 子表内控件更新时，loading状态挂到父级
+        const parentControl = _.find(this.data, item =>
+          _.find(item.relationControls || [], i => i.controlId === controlId),
+        );
+        if (parentControl) {
+          this.loadingInfo[parentControl.controlId] = status;
+        }
+      }
+    });
+    this.updateLoadingItems(this.loadingInfo);
+  }
+
+  /**
+   * 获取当前用户所在的部门
+   */
+  getCurrentDepartment(ids) {
+    if (
+      !ids.length ||
+      !md.global.Account.accountId ||
+      window.isPublicWorksheet ||
+      _.isEmpty(getCurrentProject(this.projectId))
+    )
+      return;
+
+    this.setLoadingInfo(ids, true);
+
+    departmentAjax
+      .getDepartmentsByAccountId({ projectId: this.projectId, accountIds: [md.global.Account.accountId] })
+      .then(result => {
+        let departments = [];
+        this.setLoadingInfo(ids, false);
+
+        result.maps.forEach(item => {
+          item.departments.forEach(obj => {
+            departments.push({
+              departmentId: obj.id,
+              departmentName: obj.name,
+            });
+          });
+        });
+
+        departments = _.uniqBy(departments, 'departmentId');
+
+        ids.forEach(controlId => {
+          const { enumDefault } = this.data.find(item => item.controlId === controlId) || {};
+          const value = enumDefault === 0 ? JSON.stringify(departments.slice(0, 1)) : JSON.stringify(departments);
+
+          this.updateDataSource({
+            controlId,
+            value,
+            isInit: true,
+          });
+
+          this.onAsyncChange({
+            controlId,
+            value,
+          });
+        });
+      });
+  }
+
+  /**
+   * 获取当前用户所在的组织角色
+   */
+  getCurrentOrgRole(ids) {
+    if (
+      !ids.length ||
+      !md.global.Account.accountId ||
+      window.isPublicWorksheet ||
+      _.isEmpty(getCurrentProject(this.projectId))
+    )
+      return;
+
+    this.setLoadingInfo(ids, true);
+
+    organizeAjax
+      .getOrganizesByAccountId({ projectId: this.projectId, accountIds: [md.global.Account.accountId] })
+      .then(result => {
+        let organizes = [];
+        this.setLoadingInfo(ids, false);
+
+        result.maps.forEach(item => {
+          item.organizes.forEach(obj => {
+            organizes.push({
+              organizeId: obj.id,
+              organizeName: obj.name,
+            });
+          });
+        });
+
+        organizes = _.uniqBy(organizes, 'organizeId');
+
+        ids.forEach(controlId => {
+          const { enumDefault } = this.data.find(item => item.controlId === controlId) || {};
+          const value = enumDefault === 0 ? JSON.stringify(organizes.slice(0, 1)) : JSON.stringify(organizes);
+
+          this.updateDataSource({
+            controlId,
+            value,
+            isInit: true,
+          });
+
+          this.onAsyncChange({
+            controlId,
+            value,
+          });
+        });
+      });
+  }
+
+  /**
+   * 获取当前位置
+   */
+  getCurrentLocation(ids) {
+    if (!ids.length) return;
+
+    const loader = MapLoaderFactory.getLoader();
+    loader.loadJs().then(() => {
+      const handler = loader.createHandler();
+      handler.getCurrentPos((status, res) => {
+        if (status === 'complete') {
+          // 处理定位回来慢但是用户已经选择了位置
+          ids = ids.filter(controlId => !this.data.find(o => o.controlId === controlId).value);
+
+          if (!ids.length) return;
+
+          ids.forEach(controlId => {
+            this.updateDataSource({
+              controlId,
+              value: JSON.stringify({
+                x: res.position.lng,
+                y: res.position.lat,
+                address: res.formattedAddress || '',
+                title: (res.addressComponent || {}).building || '',
+              }),
+              isInit: true,
+            });
+          });
+
+          this.onAsyncChange({
+            controlIds: ids,
+            value: JSON.stringify({
+              x: res.position.lng,
+              y: res.position.lat,
+              address: res.formattedAddress || '',
+              title: (res.addressComponent || {}).building || '',
+            }),
+          });
+        }
+      });
+    });
+  }
+
+  /**
+   * 获取当前关联记录数据
+   */
+  getCurrentRelateData({ controlId, dataSource: worksheetId, value }) {
+    const control = _.isArray(value) ? value[0] : safeParse(value || '[]')[0];
+    const { isGet, sid } = control || {};
+    const hasRelate = _.find(this.data, ({ advancedSetting: { defsource } = {}, dataSource, type }) => {
+      return (
+        (safeParse(defsource || '[]').some(i => controlId === i.rcid) ||
+          (type === 30 && dataSource.slice(1, -1) === controlId)) &&
+        sid !== this.masterRecordRowId
+      );
+    });
+
+    if (hasRelate && !isGet && sid && !sid.includes('temp')) {
+      this.setLoadingInfo(controlId, true);
+
+      let params = {
+        getType: 1,
+        worksheetId,
+        rowId: sid,
+      };
+      // 公开表单
+      if (window.isPublicWorksheet && window.publicWorksheetShareId) {
+        params.shareId = window.publicWorksheetShareId;
+        params.getType = 3;
+      }
+      // 填写链接
+      if (_.get(window, 'shareState.isPublicWorkflowRecord') && _.get(window, 'shareState.shareId')) {
+        params.shareId = _.get(window, 'shareState.shareId');
+        params.getType = 13;
+      }
+
+      this.requestPool
+        .getRowDetail(params, this.abortController)
+        .then(result => {
+          this.setLoadingInfo(controlId, false);
+
+          if (result.resultCode === 7) return;
+
+          const formatValue = JSON.stringify(
+            safeParse(value || '[]').map((i, index) =>
+              index === 0 ? Object.assign(i, { sourcevalue: result.rowData, isGet: true }) : i,
+            ),
+          );
+
+          this.updateDataSource({
+            controlId,
+            value: formatValue,
+          });
+
+          this.onAsyncChange({
+            controlId,
+            value: formatValue,
+          });
+        })
+        .finally(() => {
+          this.setLoadingInfo(controlId, false);
+        });
+    }
+  }
+
+  /**
+   * 获取异步数据
+   */
+  getAsyncData(isInit) {
+    if (_.isEmpty(this.asyncControls)) return;
+
+    Object.keys(this.asyncControls).forEach(id => {
+      (this.asyncControls[id] || []).forEach(item => {
+        // 部门 | 组织角色
+        if (item.type === 27 || item.type === 48) {
+          const accounts = safeParse(
+            getDynamicValue(
+              this.data,
+              Object.assign({}, item, {
+                advancedSetting: { defsource: item.advancedSetting.defsource.replace(/isAsync/gi, 'async') },
+              }),
+              this.masterData,
+            ),
+          );
+
+          if (!accounts.length) {
+            this.updateDataSource({ controlId: item.controlId, value: '[]', isInit });
+          } else {
+            this.setLoadingInfo(item.controlId, true);
+
+            const INFO_OPTIONS = {
+              27: {
+                id: 'departmentId',
+                name: 'departmentName',
+                ids: 'departments',
+                api: departmentAjax.getDepartmentsByAccountId,
+              },
+              48: {
+                id: 'organizeId',
+                name: 'organizeName',
+                ids: 'organizes',
+                api: organizeAjax.getOrganizesByAccountId,
+              },
+            };
+
+            const infoObj = INFO_OPTIONS[item.type];
+
+            infoObj.api({ projectId: this.projectId, accountIds: accounts.map(o => o.accountId) }).then(result => {
+              let departments = [];
+              this.setLoadingInfo(item.controlId, false);
+
+              result.maps.forEach(item => {
+                item[infoObj.ids].forEach(obj => {
+                  departments.push({
+                    [infoObj.id]: obj.id,
+                    [infoObj.name]: obj.name,
+                  });
+                });
+              });
+
+              departments = JSON.stringify(
+                item.enumDefault === 0
+                  ? _.uniqBy(departments, infoObj.id).slice(0, 1)
+                  : _.uniqBy(departments, infoObj.id),
+              );
+
+              // 多部门只获取第一个
+              this.updateDataSource({
+                controlId: item.controlId,
+                value: departments,
+                isInit,
+              });
+
+              this.onAsyncChange({
+                controlId: item.controlId,
+                value: departments,
+              });
+            });
+          }
+        }
+      });
+    });
+  }
+
+  /**
+   * 能否执行查询（条件字段、字段值存在&&当前变更字段有值）
+   * 查询条件支持且或，分组判断
+   */
+  getSearchStatus = (filters = [], controls = []) => {
+    const splitFilters = getArrBySpliceType(filters);
+    return _.some(splitFilters, (items = []) => {
+      return _.every(items, item => {
+        // 固定值|字段值
+        const isDynamicValue = item.dynamicSource && item.dynamicSource.length > 0;
+        // 筛选值字段
+        const fieldResult =
+          _.includes(['rowid', 'currenttime'], _.get(item.dynamicSource[0] || {}, 'cid')) ||
+          (_.find(this.data, da => da.controlId === _.get(item.dynamicSource[0] || {}, 'cid')) || {}).value;
+        // 条件字段
+        const conditionExit = _.find(controls.concat(SYSTEM_CONTROLS), con => con.controlId === item.controlId);
+        return isDynamicValue ? fieldResult : conditionExit;
+      });
+    });
+  };
+
+  /**
+   * 查询记录
+   */
+  getFilterRowsData = (filters = [], para, controlId, effectControlId) => {
+    const formatFilters = formatFiltersValue(filters, this.data, _.get(this.embedData, 'recordId'));
+    // 增加查询条件对比，由于一些异步更新，未完成时已被记录id,导致更新完被循环拦截(纯id拦截不准确)
+    const tempFilterValue = formatFilters.map(i => _.pick(i, ['controlId', 'value', 'values', 'maxValue', 'minValue']));
+    const loopId = `${effectControlId}-${controlId}`;
+    const existFilters = this.loopList.filter(i => i.loopId === loopId);
+    if (_.some(existFilters, e => _.isEqual(tempFilterValue, e.loopFilter))) {
+      // 同一轮联动里条件相同：跳过重复查询。
+      // 这里返回可识别的结果而不是 reject，避免调用方产生未处理的 promise 异常。
+      return Promise.resolve({ resultCode: -1, skipped: true, count: 0, data: [] });
+    }
+    this.setLoadingInfo(controlId, true);
+    this.loopList.push({ loopId, loopFilter: tempFilterValue });
+    // 查询失败（网络中断/请求被取消）时必须释放保护记录，
+    // 否则同样的条件会被永久拒绝，字段再也填不上值。
+    const release = () => {
+      this.loopList = this.loopList.filter(i => !(i.loopId === loopId && _.isEqual(tempFilterValue, i.loopFilter)));
+    };
+
+    let params = {
+      filterControls: formatFilters,
+      pageIndex: 1,
+      searchType: 1,
+      status: 1,
+      getType: 7,
+      ...para,
+    };
+    if (window.isPublicWorksheet) {
+      params.formId = window.publicWorksheetShareId;
+    }
+    queryDebug('send query', { loopId, worksheetId: para.worksheetId, filters: tempFilterValue });
+    return this.requestPool
+      .getFilterRowsByQueryDefault(params, this.abortController)
+      .catch(err => {
+        release();
+        throw err;
+      });
+  };
+
+  /**
+   * 根据查询配置更新数据
+   */
+  getFilterConfigs = (control = {}, searchType) => {
+    const configs = this.searchConfig.filter(f => f.moreType !== -1);
+
+    switch (searchType) {
+      case 'init':
+        return configs.filter(({ items = [], controlId }) => {
+          const curValue = _.get(
+            _.find(this.data, d => d.controlId === controlId),
+            'value',
+          );
+          const isNull = checkCellIsEmpty(curValue);
+
+          return (
+            _.every(
+              items,
+              item =>
+                _.includes(['rowid', 'currenttime'], _.get(item.dynamicSource[0] || {}, 'cid')) ||
+                (item.dynamicSource || []).length === 0,
+            ) && isNull
+          );
+        });
+      case 'onBlur':
+        return configs
+          .filter(({ controlId }) => controlId !== control.controlId)
+          .filter(({ items = [] }) =>
+            _.some(items, item => _.get(item.dynamicSource[0] || {}, 'cid') === control.controlId),
+          );
+      default:
+        return [];
+    }
+  };
+  /**
+ * 根据查询配置更新数据
+ */
+  getFilterConfigsForOptions = (control = {}, searchType) => {
+    const configs = this.searchConfig.filter(f => f.moreType === -1);
+    switch (searchType) {
+      case 'init':
+        return configs;
+      case 'onBlur':
+        return configs
+          .filter(({ controlId }) => controlId !== control.controlId)
+          .filter(({ items = [] }) =>
+            _.some(items, item => _.get(item.dynamicSource[0] || {}, 'cid') === control.controlId),
+          );
+      case 'onDropdown':
+        return configs
+          .filter(({ controlId }) => controlId === control.controlId);
+      default:
+        return [];
+    }
+  };
+  /**
+   * 根据查询配置更新数据
+   */
+  updateDataBySearchConfigs = ({ control = {}, searchType }) => {
+    const filterSearchConfig = this.getFilterConfigs(control, searchType);
+    queryDebug('updateDataBySearchConfigs', {
+      searchType,
+      trigger: control.controlId,
+      matchedConfigs: filterSearchConfig.map(c => c.controlId),
+      configTotal: (this.searchConfig || []).length,
+    });
+    filterSearchConfig.forEach(currentConfig => {
+      const updateData = value => {
+        queryDebug('write value', { controlId: currentConfig.controlId, valueLength: String(value).length });
+        this.updateDataSource({
+          controlId: currentConfig.controlId,
+          value,
+        });
+        this.onAsyncChange({
+          controlId: currentConfig.controlId,
+          value,
+        });
+        // 初始时由工作表查询引起的变更遗漏
+        if (!_.includes(this.ruleControlIds, currentConfig.controlId) && searchType === 'init') {
+          this.ruleControlIds.push(currentConfig.controlId);
+        }
+      };
+      if (currentConfig) {
+        const {
+          items = [],
+          configs = [],
+          advancedSetting = {},
+          templates = [],
+          moreType,
+          moreSort,
+          sourceId,
+          controlType,
+          controlId,
+          id,
+        } = currentConfig;
+        const controls = _.get(templates[0] || {}, 'controls') || [];
+
+
+        items.forEach(item => { //查询条件字段值    
+          const itemControl = _.find(controls, ctr => ctr.controlId === item.controlId);
+          item.sourceControlInfo = itemControl;
+        });
+
+        //当前配置查询的控件
+        const currentControl = _.find(this.data, da => da.controlId === controlId);
+        if (!currentControl) {
+          return;
+        }
+
+        // 表单类型转换，矫正数量配置
+        let queryCount = getDefaultCount(currentControl, currentConfig.queryCount);
+        // 满足查询时机
+        const canSearch = this.getSearchStatus(items, controls);
+        // 能配查询多条的是否赋值的控件
+        const canSearchMore =
+          !_.includes([29, 34], currentControl.type) ||
+          (currentControl.type === 29 && currentControl.enumDefault === 1);
+
+        //表删除、没有控件、不符合查询时机、当前配置控件已删除等不执行
+        queryDebug('plan search', {
+          configId: id,
+          sourceId,
+          targetControl: controlId,
+          triggerControl: control.controlId,
+          controlType,
+          canSearch,
+          templates: templates.length,
+          sourceControls: controls.length,
+          targetExists: !!currentControl,
+          loopCount: this.loopList.length,
+        });
+        if (
+          templates.length > 0 &&
+          controls.length > 0 &&
+          canSearch &&
+          currentControl &&
+          !_.includes(this.loopList, `${control.controlId}-${controlId}`)
+        ) {
+          //关联记录、或同源级联直接查询赋值
+          if (_.includes([29], controlType) || (controlType === 35 && currentControl.dataSource === sourceId)) {
+            this.getFilterRowsData(
+              items,
+              {
+                worksheetId: sourceId,
+                pageSize: currentControl.enumDefault === 1 ? 1 : queryCount,
+                id,
+                getAllControls: true,
+                sortControls: moreSort,
+              },
+              controlId,
+              control.controlId,
+            ).then(res => {
+              this.setLoadingInfo(controlId, false);
+              queryDebug('query response', {
+                configId: id,
+                skipped: !!(res && res.skipped),
+                resultCode: res && res.resultCode,
+                count: res && res.count,
+                rows: res && res.data ? res.data.length : undefined,
+              });
+              if (res && res.resultCode === 1) {
+                // 查询多条不赋值
+                if (canSearchMore && res.count > 1 && moreType === 1) return;
+                const titleControl = _.find(_.get(currentControl, 'relationControls'), i => i.attribute === 1);
+                const newValue = (res.data || []).map(item => {
+                  const nameValue = titleControl ? item[titleControl.controlId] : undefined;
+                  return {
+                    isNew: true,
+                    isWorksheetQueryFill: _.get(currentControl.advancedSetting || {}, 'showtype') === '1',
+                    sourcevalue: JSON.stringify(item),
+                    row: item,
+                    type: 8,
+                    sid: item.rowid,
+                    name: getCurrentValue(titleControl, nameValue, { type: 2 }),
+                  };
+                });
+                if (_.isEmpty(newValue) && _.includes([29], controlType)) {
+                  updateData('deleteRowIds: all');
+                } else {
+                  updateData(JSON.stringify(newValue));
+                }
+              } else if (!(res && res.skipped)) {
+                // 之前这里静默丢弃，接口异常时无法从控制台看出任何线索
+                console.warn('[searchWorksheet] unexpected query result', { queryId: id, sourceId, res });
+              }
+            }).catch(err => {
+              this.setLoadingInfo(controlId, false);
+              console.warn('[searchWorksheet] query failed', { queryId: id, sourceId }, err);
+            });
+          } else {
+            //子表和普通字段需判断映射字段存在与否
+            let adSubCid = _.get(advancedSetting, 'subCid'); // 存在 advancedSetting.subCid，是子表赋值给子表的场景
+            if (currentControl.type === 34) {
+              const handleUpdateData = (res, canMapConfigs) => {
+                this.setLoadingInfo(controlId, false);
+                if (res.resultCode === 1) {
+                  const filterData = res.data || [];
+                  const newValue = [];
+                  if (filterData.length) {
+                    filterData.forEach(item => {
+                      let row = {};
+                      canMapConfigs.map(({ cid = '', subCid = '' }) => {
+                        const controlVal = _.find(currentControl.relationControls || [], re => re.controlId === cid);
+                        if (controlVal) {
+                          if (subCid === 'rowid') {
+                            row[cid] =
+                              controlVal.type === 29
+                                ? JSON.stringify([
+                                  {
+                                    sourcevalue: JSON.stringify(item),
+                                    row: item,
+                                    type: 8,
+                                    sid: item.rowid,
+                                  },
+                                ])
+                                : item.rowid;
+                            return;
+                          }
+                          row[cid] =
+                            controlVal.type === 2
+                              ? getCurrentValue(
+                                _.find(controls, s => s.controlId === subCid),
+                                item[subCid],
+                                controlVal,
+                              )
+                              : _.includes([9, 10, 11], controlVal.type)
+                                ? getControlValue(controls, controlVal, subCid, item[subCid])
+                                : item[subCid] || '';
+                        }
+                      });
+                      //映射明细所有字段值不为空
+                      if (_.some(Object.values(row), i => !_.isUndefined(i))) {
+                        newValue.push({
+                          ...row,
+                          rowid: `temprowid-${uuidv4()}`,
+                          allowedit: true,
+                          addTime: new Date().getTime(),
+                        });
+                      }
+                    });
+                  }
+                  updateData({
+                    action: 'clearAndSet',
+                    isDefault: true,
+                    rows: newValue,
+                  });
+                }
+              };
+              // 子表判断映射字段存在与否分为两种情况
+              if (adSubCid) { // 子表字段赋值给子表的情况
+                const targetSubControl = _.find(controls, c => c.controlId === adSubCid) || {};
+                const canMapConfigs = configs.filter(({ cid, subCid }) => {
+                  return _.find(targetSubControl.relationControls || [], re => re.controlId === subCid)
+                    && _.find(currentControl.relationControls || [], re => re.controlId === cid);
+                });
+                if (canMapConfigs.length > 0) {
+                  this.getFilterRowsData(
+                    items,
+                    {
+                      worksheetId: sourceId,
+                      pageSize: 1,
+                      id,
+                      getAllControls: true,
+                      sortControls: moreSort,
+                    },
+                    controlId,
+                    control.controlId,
+                  ).then(res => {
+                    if (res.resultCode === 1) {
+                      const filterData = res.data || [];
+                      const rowid = _.get(filterData, '[0].rowid');
+                      if (rowid) {
+                        worksheetAjax.getRowRelationRows({
+                          worksheetId: sourceId,
+                          rowId: rowid,
+                          controlId: adSubCid,
+                          pageIndex: 1,
+                          pageSize: 10000,
+                        }).then(res => {
+                          handleUpdateData(res, canMapConfigs);
+                        });
+                      } else {
+                        handleUpdateData({
+                          resultCode: 1,
+                          data: []
+                        }, canMapConfigs);
+                      }
+                    }
+                  });
+                }
+              } else { // 主表字段赋值给子表的情况
+                const canMapConfigs = configs.filter(({ cid, subCid }) => {
+                  return (_.find(controls, c => c.controlId === subCid) || subCid === 'rowid')
+                    && _.find(currentControl.relationControls || [], re => re.controlId === cid);
+                });
+                if (canMapConfigs.length > 0) {
+                  this.getFilterRowsData(
+                    items,
+                    {
+                      worksheetId: sourceId,
+                      pageSize: queryCount,
+                      id,
+                      getAllControls: true,
+                      sortControls: moreSort,
+                    },
+                    controlId,
+                    control.controlId,
+                  ).then(res => {
+                    handleUpdateData(res, canMapConfigs);
+                  });
+                }
+              }
+            } else {
+              // 普通字段需判断映射字段存在与否
+              const canMapConfigs = configs.filter(({ cid, subCid }) => {
+                return (_.find(controls, c => c.controlId === subCid) || subCid === 'rowid') && currentControl.controlId === cid;
+              });
+              if (canMapConfigs.length > 0) {
+                this.getFilterRowsData(
+                  items,
+                  {
+                    worksheetId: sourceId,
+                    pageSize: 1,
+                    id,
+                    getAllControls: false,
+                    sortControls: moreSort,
+                  },
+                  controlId,
+                  control.controlId,
+                ).then(res => {
+                  this.setLoadingInfo(controlId, false);
+                  if (res.resultCode === 1) {
+                    const filterData = res.data || [];
+                    // 查询多条不赋值
+                    if (canSearchMore && res.count > 1 && moreType === 1) return;
+                    //普通字段取第一条
+                    const currentId = _.get(canMapConfigs[0] || {}, 'subCid');
+                    //取该控件值去填充
+                    const item = _.find(controls, c => c.controlId === currentId);
+                    const itemData = _.includes([9, 10, 11], item.type)
+                      ? getControlValue(controls, currentControl, currentId, (filterData[0] || {})[currentId])
+                      : (filterData[0] || {})[currentId];
+                    const value = getCurrentValue(item, itemData, currentControl);
+                    // 防止新建的时候无效变更引起的报错提示
+                    if (searchType === 'init' && _.isEqual(value, currentControl.value)) return;
+                    updateData(value);
+                  }
+                });
+              }
+            }
+          }
+        }
+      }
+    });
+  };
+  /**
+   * 根据查询配置更新选项
+   */
+  updateOptionsBySearchConfigs = ({ control = {}, searchType }) => {
+    const filterSearchConfig = this.getFilterConfigsForOptions(control, searchType);
+    filterSearchConfig.forEach(currentConfig => {
+      if (currentConfig) {
+        const {
+          items = [],
+          configs = [],
+          templates = [],
+          moreSort,
+          sourceId,
+          controlId,
+          id,
+        } = currentConfig;
+        const controls = _.get(templates[0] || {}, 'controls') || [];
+
+        items.forEach(item => {
+          const itemControl = _.find(controls, ctr => ctr.controlId === item.controlId);
+          item.sourceControlInfo = itemControl;
+        });
+        //当前配置查询的控件
+        const currentControl = _.find(this.data, da => da.controlId === controlId);
+        if (!currentControl) {
+          return;
+        }
+        // 满足查询时机
+        const canSearch = items.length === 0 || this.getSearchStatus(items, controls);
+
+        //表删除、没有控件、不符合查询时机、当前配置控件已删除等不执行
+        if (
+          templates.length > 0 &&
+          controls.length > 0 &&
+          canSearch &&
+          currentControl
+        ) {
+          const canMapConfigs = configs.filter(({ cid, subCid }) => {
+            return currentControl.controlId === cid;
+          });
+
+          if (canMapConfigs.length === 0) return;
+
+          const currentId = _.get(canMapConfigs[0] || {}, 'subCid');
+
+
+          const formatFilters = formatFiltersValue(items, this.data, _.get(this.embedData, 'recordId'));
+          this.setLoadingInfo(controlId, true);
+
+          // 增加查询条件对比，由于一些异步更新，未完成时已被记录id,导致更新完被循环拦截(纯id拦截不准确)
+          worksheetAjax
+            .getControlOptionValues({
+              id,
+              filterControls: formatFilters,
+              worksheetId: sourceId,
+              cid: currentId,
+              sortControls: moreSort,
+            }).then((options = []) => {
+              this.data.forEach(item => {
+                if (controlId === item.controlId) {
+                  // Some action dialogs (including payment confirmation) return
+                  // controls without an options array. Normalize before mutating
+                  // to avoid crashing the submit callback.
+                  if (!Array.isArray(item.options)) item.options = [];
+                  item.options.length = 0;
+                  item.options.push(...options);
+                  this.setLoadingInfo(controlId, false);
+
+                  if (searchType === 'onBlur') { // 联动时，更新完选项后，要更新值。过滤掉不在当前选项中的值
+                    try {
+                      const oldValue = JSON.parse(item.value);
+                      const valueInOptions = oldValue.filter(v => { // 过滤出来在选项中的值
+                        return options.find(o => o.value === v);
+                      });
+
+                      if (oldValue.length === 0 || valueInOptions.length === oldValue.length) return; // 无值或者所有的值都在选项中，不处理
+
+                      const value = JSON.stringify(valueInOptions);// 把选项中存在的值更新回去
+
+                      this.updateDataSource({
+                        controlId: controlId,
+                        value,
+                      });
+                      this.onAsyncChange({
+                        controlId: controlId,
+                        value,
+                      });
+                    } catch (err) {
+                      console.log(err);
+                    }
+                  }
+                }
+              });
+            });
+        }
+      }
+    });
+  };
+  /**
+   * 操作字段的 store
+   */
+  callStore(fn, ...args) {
+    let fnName = _.isObject(fn) ? fn.fnName : fn;
+    Object.keys(this.storeCenter).forEach(key => {
+      const store = this.storeCenter[key];
+      if (_.isObject(fn) && fn.controlId && fn.controlId !== get(store.getState(), 'base.control.controlId')) return;
+      if (store && _.isFunction(store[fnName])) {
+        store[fnName](...args);
+      }
+    });
+  }
+}

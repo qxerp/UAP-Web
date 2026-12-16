@@ -1,0 +1,209 @@
+/* color 变量由 webpack less-loader globalVars 注入，无需显式 @import */
+
+.fileDrive {
+  height: calc(100vh - 50px);
+  overflow: hidden;
+  background: #fff;
+}
+
+/* Sidebar */
+.fileDriveSidebar {
+  width: 220px;
+  border-right: 1px solid #e8e8e8;
+  display: flex;
+  flex-direction: column;
+  background: #fafafa;
+}
+
+.fileDriveSidebarHeader {
+  padding: 20px 16px 10px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.fileDriveSidebarActions {
+  padding: 0 16px 16px;
+}
+
+.fileDriveActionBtn {
+  display: inline-flex;
+  align-items: center;
+  padding: 6px 16px;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.fileDriveSidebarNav {
+  padding: 0 8px;
+}
+
+.fileDriveNavItem {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 4px;
+  cursor: pointer;
+  color: #333;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.fileDriveNavItem:hover {
+  background: #e8e8e8;
+}
+
+.fileDriveNavItem.active {
+  background: #e0f2fe;
+  color: #1976d2;
+}
+
+/* Main area */
+.fileDriveMain {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* Toolbar */
+.fileDriveToolbar {
+  padding: 12px 20px;
+  border-bottom: 1px solid #e8e8e8;
+  background: #fff;
+  min-height: 48px;
+}
+
+.fileDriveBreadcrumb {
+  font-size: 13px;
+}
+
+.fileDriveBreadcrumbItem {
+  cursor: pointer;
+}
+
+.fileDriveSearch input {
+  padding: 4px 10px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  font-size: 13px;
+  outline: none;
+  width: 180px;
+}
+
+.fileDriveSearch input:focus {
+  border-color: #1976d2;
+}
+
+.fileDriveToolbarBtn {
+  padding: 4px 12px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 13px;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Empty state */
+.fileDriveEmpty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 80px 20px;
+}
+
+/* Items list */
+.fileDriveItems {
+  flex: 1;
+  overflow-y: auto;
+}
+
+.fileDriveItem {
+  padding: 10px 20px;
+  border-bottom: 1px solid #f0f0f0;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.fileDriveItem:hover {
+  background: #f5f5f5;
+}
+
+.fileDriveItemName {
+  font-size: 14px;
+  color: #333;
+  display: block;
+}
+
+.fileDriveItemActions {
+  display: none;
+}
+
+.fileDriveItem:hover .fileDriveItemActions {
+  display: flex;
+  align-items: center;
+}
+
+.fileDriveRenameInput {
+  border: 1px solid #1976d2;
+  border-radius: 2px;
+  padding: 2px 6px;
+  font-size: 14px;
+  outline: none;
+  width: 200px;
+}
+
+/* Upload dialog */
+.fileUploadDialog {
+  padding: 20px;
+}
+
+.fileUploadTabs {
+  border-bottom: 1px solid #e8e8e8;
+  margin-bottom: 20px;
+}
+
+.fileUploadTab {
+  padding: 8px 20px;
+  cursor: pointer;
+  border-bottom: 2px solid transparent;
+  font-size: 13px;
+  color: #666;
+}
+
+.fileUploadTab.active {
+  border-bottom-color: #1976d2;
+  color: #1976d2;
+}
+
+.fileUploadLocal,
+.fileUploadUrlBox {
+  text-align: center;
+  padding: 20px 0;
+}
+
+.fileUploadUrlBox input {
+  width: 300px;
+  padding: 6px 12px;
+  border: 1px solid #d9d9d9;
+  border-radius: 4px;
+  margin-right: 10px;
+  font-size: 13px;
+  outline: none;
+}
+
+.fileUploadBtn {
+  display: inline-block;
+  padding: 6px 20px;
+  border-radius: 4px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.fileUploadFooter {
+  text-align: center;
+  padding-top: 10px;
+}

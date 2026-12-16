@@ -1,0 +1,249 @@
+.zhuRongjiMemorialOverlay {
+  position: fixed;
+  z-index: 11000;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px;
+  background: rgba(0, 0, 0, 0.72);
+  animation: zhuRongjiMemorialFadeIn 160ms ease-out;
+}
+
+.zhuRongjiMemorial {
+  position: relative;
+  width: 920px;
+  max-width: 100%;
+  max-height: ~'min(620px, 86vh)';
+  overflow: hidden;
+  color: #e8e4dc;
+  background: #171717;
+  border: 1px solid #55504a;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.zhuRongjiMemorialBody {
+  display: grid;
+  grid-template-columns: minmax(260px, 36%) minmax(0, 64%);
+  width: 100%;
+  max-height: ~'min(620px, 86vh)';
+}
+
+.zhuRongjiMemorialPortraitPanel {
+  padding: 42px 30px;
+  border-right: 1px solid #45413d;
+  text-align: center;
+  font-family: 'Songti SC', 'STSong', 'SimSun', serif;
+}
+
+.zhuRongjiMemorialPortraitPanel img,
+.zhuRongjiMemorialPortraitFallback {
+  width: 100%;
+  height: 300px;
+  object-fit: cover;
+  object-position: center top;
+  filter: grayscale(1);
+}
+
+.zhuRongjiMemorialContent {
+  min-height: 0;
+  padding: 38px 42px;
+  overflow-y: auto;
+}
+
+.zhuRongjiMemorialAchievements {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.zhuRongjiMemorialAchievements article {
+  padding: 12px 14px;
+  background: #242321;
+  border-left: 2px solid #8f2529;
+}
+
+.zhuRongjiMemorialClose {
+  position: absolute;
+  z-index: 1;
+  top: 14px;
+  right: 16px;
+  color: #d8d4cd;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 28px;
+}
+
+.zhuRongjiMemorialPortraitPanel h1 {
+  margin: 22px 0 8px;
+  color: #f0ede7;
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: 6px;
+}
+
+.zhuRongjiMemorialPortraitPanel p,
+.zhuRongjiMemorialPortraitPanel span {
+  color: #b8b2aa;
+  font-size: 12px;
+  line-height: 1.7;
+}
+
+.zhuRongjiMemorialPortraitFallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #cec8be;
+  background: #292725;
+  border: 1px solid #45413d;
+  font-size: 24px;
+  letter-spacing: 4px;
+}
+
+.zhuRongjiMemorialContent header > span {
+  color: #c1a06a;
+  font-family: 'Songti SC', 'STSong', 'SimSun', serif;
+  font-size: 12px;
+  letter-spacing: 3px;
+}
+
+.zhuRongjiMemorialContent header > p,
+.zhuRongjiMemorialAchievements p,
+.zhuRongjiMemorialQuotationGroup p {
+  color: #d6d1c8;
+  line-height: 1.75;
+}
+
+.zhuRongjiMemorialContent h2 {
+  margin: 24px 0 12px;
+  color: #aaa39a;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 2px;
+}
+
+.zhuRongjiMemorialAchievements h3 {
+  margin: 0 0 5px;
+  color: #eee9e1;
+  font-size: 14px;
+}
+
+.zhuRongjiMemorialAchievements p {
+  margin: 0;
+  font-size: 12px;
+}
+
+.zhuRongjiMemorialQuotationGroup blockquote {
+  margin: 0 0 14px;
+  padding: 0 0 14px 16px;
+  border-bottom: 1px solid #373431;
+  border-left: 2px solid #8f2529;
+}
+
+.zhuRongjiMemorialQuotationGroup blockquote p {
+  margin: 0 0 6px;
+  font-family: 'Songti SC', 'STSong', 'SimSun', serif;
+  font-size: 16px;
+}
+
+.zhuRongjiMemorialQuotationGroup cite {
+  color: #aaa39a;
+  font-size: 11px;
+  font-style: normal;
+}
+
+.zhuRongjiMemorialContent footer {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 26px;
+  padding-top: 18px;
+  border-top: 1px solid #45413d;
+}
+
+.zhuRongjiMemorialContent footer strong {
+  color: #c1a06a;
+  font-size: 12px;
+  letter-spacing: 2px;
+}
+
+.zhuRongjiMemorialContent footer a {
+  width: fit-content;
+  color: #c9c2b7;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.zhuRongjiMemorialQuotationViewport {
+  position: relative;
+  height: 230px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  mask-image: linear-gradient(to bottom, transparent, #000 10%, #000 90%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 10%, #000 90%, transparent);
+  scrollbar-width: thin;
+}
+
+.zhuRongjiMemorialQuotationTrack {
+  animation: zhuRongjiMemorialQuotationScroll 35s linear infinite;
+  will-change: transform;
+}
+
+.zhuRongjiMemorialQuotationGroup {
+  padding-bottom: 14px;
+}
+
+.zhuRongjiMemorialQuotationViewport:hover .zhuRongjiMemorialQuotationTrack,
+.zhuRongjiMemorialQuotationViewport:focus-within .zhuRongjiMemorialQuotationTrack,
+.zhuRongjiMemorialQuotationViewport:active .zhuRongjiMemorialQuotationTrack {
+  animation-play-state: paused;
+}
+
+@keyframes zhuRongjiMemorialQuotationScroll {
+  from { transform: translateY(0); }
+  to { transform: translateY(-50%); }
+}
+
+.zhuRongjiMemorialClose:focus-visible,
+.zhuRongjiMemorialContent footer a:focus-visible {
+  outline: 2px solid #d1ad72;
+  outline-offset: 3px;
+}
+
+@keyframes zhuRongjiMemorialFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (max-width: 719px) {
+  .zhuRongjiMemorialOverlay { padding: 12px; }
+  .zhuRongjiMemorial {
+    width: 100%;
+    max-height: calc(100vh - 24px);
+  }
+  .zhuRongjiMemorialBody {
+    display: block;
+    max-height: calc(100vh - 24px);
+    overflow-y: auto;
+  }
+  .zhuRongjiMemorialPortraitPanel { padding: 28px 24px; border-right: 0; border-bottom: 1px solid #45413d; }
+  .zhuRongjiMemorialPortraitPanel img,
+  .zhuRongjiMemorialPortraitFallback { width: ~'min(260px, 100%)'; height: 250px; }
+  .zhuRongjiMemorialContent { padding: 26px 22px 34px; overflow: visible; }
+  .zhuRongjiMemorialAchievements { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zhuRongjiMemorialOverlay { animation: none; }
+  .zhuRongjiMemorialQuotationTrack {
+    animation: none;
+    transform: none;
+  }
+
+  .zhuRongjiMemorialQuotationGroup[aria-hidden='true'] {
+    display: none;
+  }
+}

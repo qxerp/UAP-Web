@@ -1,0 +1,15 @@
+const assert = require('assert');
+global._l = value => value;
+require('babel-register')({ babelrc: false, presets: [['env', { modules: 'commonjs' }]] });
+const { FLOW_STATUS, NODE_STATUS } = require('../src/pages/workflow/WorkflowSettings/History/config');
+const { isHistoryReadOnly, getSelectableHistoryItems } = require('../src/pages/workflow/WorkflowSettings/History/historyPaging');
+assert.strictEqual(FLOW_STATUS[0].text, '历史状态未映射');
+assert.strictEqual(NODE_STATUS[0].text, '历史状态未映射');
+assert.strictEqual(isHistoryReadOnly({ sourceKind: 'flowable-history', readOnly: true }), true);
+assert.deepStrictEqual(getSelectableHistoryItems([{ id: 'old', status: 3, readOnly: true }]), []);
+console.log('imported history unknown statuses and readonly regression passed');
+const { isImportedHistoryId, shouldUseImportedHistory } = require('../src/pages/workflow/WorkflowSettings/History/historyPaging');
+assert.strictEqual(isImportedHistoryId(`lfh-${'a'.repeat(64)}`), true);
+assert.strictEqual(isImportedHistoryId('native-instance'), false);
+assert.strictEqual(shouldUseImportedHistory({ sourceKind: 'flowable-history', readOnly: true }), true);
+assert.strictEqual(shouldUseImportedHistory({ status: 2 }), false);

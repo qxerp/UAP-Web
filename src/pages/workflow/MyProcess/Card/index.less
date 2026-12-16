@@ -1,0 +1,128 @@
+
+.card {
+  &Wrapper {
+    width: 100%;
+    padding: 14px 16px 14px;
+    margin-bottom: 12px;
+    background-color: #fff;
+    box-sizing: border-box;
+    transition: box-shadow 0.3s;
+    border-radius: 4px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+    position: relative;
+    overflow: hidden;
+
+    &:hover {
+      box-shadow: 0 4px 8px rgba(0, 0, 0, 0.16);
+      .alreadyRead {
+        display: block;
+      }
+      .examineTime {
+        display: none;
+      }
+    }
+    &:last-child {
+      margin-bottom: 30px;
+    }
+    .ant-checkbox-wrapper input {
+      display: none;
+    }
+    .approveChecked {
+      position: absolute;
+      right: 0;
+      top: 0;
+      height: 100%;
+      width: 3px;
+      background-color: #1890ff;
+    }
+  }
+  &Header {
+    justify-content: space-between;
+    .state {
+      color: #fff;
+      padding: 1px 11px;
+      border-radius: 25px;
+      background-color: #ebebeb;
+      margin-right: 10px;
+    }
+    .alreadyRead {
+      color: #757575;
+      padding: 1px 15px 1px 9px;
+      border-radius: 25px;
+      cursor: pointer;
+      display: none;
+      &:hover {
+        color: #2196F3;
+        background-color: #2196F333;
+      }
+    }
+    .appIcon {
+      width: 22px;
+      height: 22px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 4px;
+      color: #fff;
+      font-size: 18px;
+      margin-right: 10px;
+      > div {
+        line-height: normal;
+      }
+    }
+    .dot {
+      width: 5px;
+      height: 5px;
+      margin: 2px 6px;
+      border-radius: 50%;
+      display: inline-block;
+      background-color: #9E9E9E;
+    }
+    .stepTimeConsuming {
+      margin-left: 10px;
+      height: 24px;
+      border-radius: 12px;
+      align-items: center;
+      justify-content: center;
+    }
+  }
+  &Body {
+    color: #333;
+    font-size: 15px;
+    padding: 12px 0 0;
+    font-weight: 500;
+    word-break: break-all;
+    .conent {
+      align-items: flex-start;
+    }
+    .avatarWrapper {
+      border-radius: 24px;
+      background-color: #eaeaea;
+      .accountAvatar {
+        img {
+          vertical-align: top;
+        }
+      }
+      .fullName {
+        font-weight: initial;
+      }
+    }
+  }
+  &Footer {
+    flex-wrap: wrap;
+    .controlWrapper {
+      width: 25%;
+      padding-right: 10px;
+    }
+    .controlValue {
+      display: -webkit-box;
+      /* autoprefixer: off */
+      -webkit-box-orient: vertical;
+      /* autoprefixer: on */
+      -webkit-line-clamp: 3;
+      text-overflow: ellipsis;
+      word-break: break-all;
+      overflow: hidden;
+    }
+  }
+}

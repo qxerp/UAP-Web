@@ -1,0 +1,314 @@
+import React, { useState, useRef, Fragment, useLayoutEffect } from 'react';
+import GridLayout from 'react-grid-layout';
+import 'react-grid-layout/css/styles.css';
+import styled from 'styled-components';
+import cx from 'classnames';
+import { connect } from 'react-redux';
+import { bindActionCreators } from 'redux';
+import errorBoundary from 'ming-ui/decorators/errorBoundary';
+import { get, max, throttle } from 'lodash';
+import * as actions from '../../redux/action';
+import WidgetDisplay from './WidgetDisplay';
+import { getEnumType, getLayout } from '../../util';
+import WidgetTools from './WidgetTools';
+import WidthProvider from './widthProvider';
+import { COLUMN_HEIGHT } from '../../config';
+import { APP_ROLE_TYPE } from 'src/pages/worksheet/constants/enum';
+
+const AutoWidthGridLayout = WidthProvider(GridLayout);
+
+export const LayoutContent = styled.div`
+  &:hover {
+    z-index: 1;
+    >.widgetContentTools {
+      visibility: visible;
+    }
+  }
+  .widgetContentTools, &.resizing .widgetContentTools {
+    visibility: hidden;
+  }
+  .widgetContent {
+    position: absolute;
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background-color: #fff;
+    border-radius: 3px;
+    overflow: auto;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.1);
+    &.numberChartCardHover {
+      cursor: pointer;
+      transition: box-shadow 0.2s;
+      &:hover {
+        box-shadow: 0px 4px 12px rgba(0, 0, 0, 0.16);
+      }
+    }
+    &.richText {
+      .editorNull {
+        border: none;
+      }
+    }
+    &.analysis, &.embedUrl {
+      // overflow: visible;
+    }
+    &.filter {
+      justify-content: center;
+      padding: 0 10px;
+    }
+    &.filter.mobile {
+      background-color: transparent;
+      box-shadow: none;
+      padding: 0;
+      +span.react-resizable-handle {
+        display: none;
+      }
+    }
+    &.tabs {
+      background: transparent !important;
+      >div {
+        padding: 0;
+      }
+    }
+    &.card {
+      box-shadow: none !important;
+      .card {
+        border-radius: 0 !important;
+        background-color: transparent !important;
+      }
+      >div {
+        padding: 0;
+      }
+    }
+    &:hover {
+      // box-shadow: 0 2px 6px 0px rgba(0, 0, 0, 0.20);
+    }
+    &.haveTitle {
+      height: calc(100% - 40px);
+    }
+    .g2-tooltip {
+      position: fixed !important;
+      z-index: 10 !important;
+    }
+  }
+  .iframeNoneEvent iframe {
+    pointer-events: none;
+  }
+  .componentTitle {
+    width: 100%;
+    height: 32px;
+    line-height: 32px;
+    margin-bottom: 8px;
+    font-size: 16px;
+    input {
+      border: none;
+      height: 32px;
+      line-height: 32px;
+      background: transparent;
+      min-width: 60px;
+      max-width: 100%;
+      width: 100%;
+      box-sizing: border-box;
+      transition: width border-bottom 0.2s;
+      padding-right: 16px;
+      font-size: 16px;
+      &::placeholder {
+        color: #bdbdbd;
+      }
+      &:focus {
+        border-bottom: 2px solid #2196f3;
+      }
+    }
+  }
+  .componentsWrap {
+    padding: 0 0 4px 0;
+    height: 100%;
+  }
+  .react-resizable-handle {
+    z-index: 1;
+  }
+`;
+export const LAYOUT_CONFIG = {
+  web: {
+    rowHeight: COLUMN_HEIGHT,
+    margin: [10, 10],
+    cols: 48,
+  },
+  mobile: {
+    rowHeight: 40,
+    margin: [10, 10],
+    cols: 2,
+  },
+};
+function WidgetContent(props) {
+  const {
+    layoutType = 'web',
+    ids = {},
+    editable = true,
+    chatVisible = false,
+    sheetListVisible = false,
+    updateLayout = _.noop,
+    addRecord = _.noop,
+    editingWidget = {},
+    config = {},
+    setWidget = _.noop,
+    isFullscreen = false,
+    adjustScreen,
+    apk,
+    isCharge,
+    appPkg
+  } = props;
+  const components = props.components.filter(c => !c.sectionId);
+  const [windowHeight, setHeight] = useState(window.innerHeight);
+  const displayRefs = [];
+
+  useLayoutEffect(() => {
+    const handle = () => {
+      const height = window.innerHeight;
+      if (Math.abs(height - windowHeight) >= COLUMN_HEIGHT) {
+        setHeight(height);
+      }
+    };
+    window.addEventListener('resize', throttle(handle));
+  }, []);
+
+  const getLayoutConfig = () => {
+    const config = LAYOUT_CONFIG[layoutType];
+    const $wrap = document.getElementById('componentsWrap');
+    if (layoutType !== 'web' || !adjustScreen || !$wrap) return config;
+    const maxH = max(components.map(item => get(item, ['web', 'layout'])).map(layout => layout.h + layout.y));
+    return { ...config, rowHeight: ((isFullscreen ? window.screen.height : $wrap.offsetHeight) - 10) / maxH - 10 };
+  };
+  const layout = getLayout(components, layoutType);
+  return (
+    <Fragment>
+      <AutoWidthGridLayout
+        className="layout"
+        chatVisible={chatVisible}
+        sheetListVisible={sheetListVisible}
+        isDraggable={editable}
+        isResizable={editable}
+        isFullscreen={isFullscreen}
+        draggableCancel=".disableDrag,.chartWrapper .drag"
+        onResizeStop={(layout, oldItem = {}, newItem = {}) => {
+          const index = _.findIndex(layout, { i: oldItem.i });
+          const getData = _.get(displayRefs[index], ['getData']);
+          if (getData && typeof getData === 'function') {
+            getData();
+          }
+        }}
+        layout={layout}
+        onLayoutChange={layouts => {
+          if (!window.callTracker) {
+            window.callTracker = {
+              count: 0,
+              firstCall: null,
+              timer: null,
+            };
+          }
+          const now = Date.now();
+          const tracker = window.callTracker;
+          // 清除旧的计时器（如果有）
+          if (tracker.timer) {
+            clearTimeout(tracker.timer);
+          }
+
+          // 超过时间窗口时重置计数器
+          if (now - tracker.firstCall > 1000) {
+            tracker.count = 0;
+            tracker.firstCall = now;
+          }
+
+          // 更新计数器
+          tracker.count++;
+
+          // 超过限制直接返回
+          if (tracker.count > 6) {
+            // 设置自动重置的计时器
+            tracker.timer = setTimeout(() => {
+              tracker.count = 0;
+              tracker.firstCall = null;
+            }, 1000 - (now - tracker.firstCall));
+            return;
+          }
+
+          // 如果是第一次调用，设置初始时间
+          if (!tracker.firstCall) {
+            tracker.firstCall = now;
+          }
+
+          setTimeout(() => updateLayout({ layouts, layoutType, components, adjustScreen }));
+
+          // 自动重置计时器（用于处理最后一次调用后需要重置的情况）
+          tracker.timer = setTimeout(() => {
+            tracker.count = 0;
+            tracker.firstCall = null;
+          }, 1000 - (now - tracker.firstCall));
+        }}
+        {...getLayoutConfig()}
+      >
+        {components.map((widget, index) => {
+          const { id, type } = widget;
+          const { titleVisible } = widget[layoutType] || {};
+          const enumType = getEnumType(type);
+          const iconColor = appPkg.iconColor || apk.iconColor;
+          return (
+            <LayoutContent key={`${id || index}`} className="resizableWrap">
+              <WidgetTools
+                ids={ids}
+                enumType={enumType}
+                editable={editable}
+                layoutType={layoutType}
+                iconColor={iconColor}
+                components={components}
+                widget={widget}
+                setWidget={setWidget}
+              />
+              <div
+                className={cx('widgetContent', enumType, layoutType, {
+                  haveTitle: titleVisible,
+                  iframeNoneEvent: enumType === 'embedUrl' && editable,
+                })}
+                style={{
+                  backgroundColor: layoutType === 'web' ? config.widgetBgColor : undefined
+                }}
+              >
+                <WidgetDisplay
+                  widget={widget}
+                  setWidget={setWidget}
+                  editingWidget={editingWidget}
+                  ids={ids}
+                  isCharge={isCharge && !(appPkg.isLock || appPkg.permissionType === APP_ROLE_TYPE.RUNNER_ROLE)}
+                  config={config}
+                  themeColor={iconColor}
+                  isLock={appPkg.isLock}
+                  permissionType={appPkg.permissionType}
+                  projectId={apk.projectId}
+                  ref={el => {
+                    displayRefs[index] = el;
+                  }}
+                  editable={editable}
+                  layoutType={layoutType}
+                  isFullscreen={isFullscreen}
+                  addRecord={addRecord}
+                />
+              </div>
+            </LayoutContent>
+          );
+        })}
+      </AutoWidthGridLayout>
+    </Fragment>
+  );
+}
+
+export default errorBoundary(
+  connect(
+    state => ({
+      chatVisible: state.chat.visible,
+      sheetListVisible: state.sheetList.isUnfold,
+      isCharge: state.sheet.isCharge || state.appPkg.permissionType === 2,
+      appPkg: state.appPkg,
+    }),
+    dispatch => bindActionCreators(actions, dispatch),
+  )(WidgetContent),
+);

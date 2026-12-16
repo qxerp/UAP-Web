@@ -1,0 +1,619 @@
+import React, { useState, useEffect, useRef } from 'react';
+import PropTypes from 'prop-types';
+import Trigger from 'rc-trigger';
+import { Menu, MenuItem, Icon, Dialog } from 'ming-ui';
+import styled from 'styled-components';
+import worksheetAjax from 'src/api/worksheet';
+import favoriteApi from 'src/api/favorite';
+import { copyRow } from 'worksheet/controllers/record';
+import copy from 'copy-to-clipboard';
+import { RECORD_INFO_FROM } from 'worksheet/constants/enum';
+import {
+  handleShare,
+  handleCreateTask,
+  handleOpenInNew,
+  handleCustomWidget,
+  deleteRecord,
+} from 'worksheet/common/recordInfo/crtl';
+import CustomButtons from 'worksheet/common/recordInfo/RecordForm/CustomButtons';
+import PrintList from 'worksheet/common/recordInfo/RecordForm/PrintList';
+import { replaceBtnsTranslateInfo } from 'worksheet/util';
+import { isOpenPermit } from 'src/pages/FormSet/util.js';
+import { permitList } from 'src/pages/FormSet/config.js';
+import _ from 'lodash';
+
+// TODO 完善菜单关闭交互
+
+const Loading = styled.div`
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  height: 36px;
+  .icon {
+    font-size: 20px;
+    color: #9e9e9e;
+    height: 20px;
+    animation: rotate 0.6s infinite linear;
+  }
+`;
+
+const Hr = styled.div`
+  border-top: 1px solid #ebebeb;
+  margin: 6px 0;
+`;
+
+const MenuWrap = styled(Menu)`
+  position: relative !important;
+  overflow: auto;
+  padding: 6px 0 !important;
+  width: 240px !important;
+`;
+
+const MenuItemWrap = styled(MenuItem)`
+  .Item-content {
+    padding-left: 47px !important;
+  }
+`;
+
+const RedMenuItemWrap = styled(MenuItemWrap)`
+  .Item-content {
+    color: #f44336 !important;
+    .Icon {
+      color: #f44336 !important;
+    }
+  }
+  &:not(.disabled):hover {
+    .Icon {
+      color: #fff !important;
+    }
+  }
+`;
+
+const Empty = styled.div`
+  font-size: 12px;
+  color: #bdbdbd;
+  padding: 9px;
+  text-align: center;
+`;
+
+const MoreOperate = styled.span`
+  cursor: pointer;
+  text-align: center;
+  border-radius: 3px;
+  line-height: 24px;
+  display: inline-block;
+  width: 24px;
+  height: 24px;
+  color: #9e9e9e;
+  font-size: 18px;
+  &:hover {
+    background-color: rgba(0, 0, 0, 0.03);
+    color: #2196f3;
+  }
+`;
+
+const DangerConfirmTitle = styled.div`
+  font-weight: bold;
+  color: #f44336;
+`;
+
+export const memodRecordOperate = React.memo(
+  (...args) => {
+    return <RecordOperate {...args} />;
+  },
+  (prevProps, nextProps) => {
+    console.log(prevProps, nextProps);
+    return true;
+  },
+);
+export default function RecordOperate(props) {
+  const {
+    isSubList,
+    action = ['click'],
+    isRelateRecordTable,
+    allowAdd,
+    allowRecreate,
+    popupAlign,
+    shows = [],
+    showHr = true,
+    maxHeight,
+    children,
+    preMenuItems = [],
+    popupContainer,
+    from,
+    relateRecordControlId,
+    isCharge,
+    isDevAndOps,
+    projectId,
+    appId,
+    viewId,
+    worksheetId,
+    recordId,
+    workId,
+    instanceId,
+    allowDelete,
+    allowCopy,
+    formdata,
+    disableCustomButtons,
+    defaultCustomButtons,
+    sheetSwitchPermit = [],
+    reloadRecord = () => {},
+    onDelete,
+    onDeleteSuccess = () => {},
+    onCopy,
+    onCopySuccess = () => {},
+    onUpdate = () => {},
+    onRemoveRelation = () => {},
+    onPopupVisibleChange = () => {},
+    hideRecordInfo = () => {},
+    onRecreate = () => {},
+    hideFav,
+  } = props;
+  const showShare = _.includes(shows, 'share') && !md.global.Account.isPortal;
+  const showCopy =
+    _.includes(shows, 'copy') &&
+    allowCopy &&
+    (isOpenPermit(permitList.recordCopySwitch, sheetSwitchPermit, viewId) || isSubList);
+  const showRecreate =
+    _.includes(shows, 'recreate') &&
+    allowRecreate &&
+    (isOpenPermit(permitList.recordRecreateSwitch, sheetSwitchPermit, viewId) || isSubList);
+  const showCopyId = _.includes(shows, 'copyId') && (isCharge || isDevAndOps);
+  const showPrint = _.includes(shows, 'print');
+  const showTask = _.includes(shows, 'task') && !md.global.Account.isPortal;
+  const showRemoveRelation = _.includes(shows, 'removeRelation');
+  const showEditForm = _.includes(shows, 'editform') && isCharge;
+  const showOpenInNew = _.includes(shows, 'openinnew');
+  const customButtonActive = useRef();
+  const [customButtons, setCustomButtons] = useState([]);
+  const [customButtonLoading, setCustomButtonLoading] = useState();
+  const [popupVisible, setPopupVisible] = useState(false);
+  const [isFavorite, setIsFavorite] = useState(false);
+  const DeleteItemWrap = isRelateRecordTable ? MenuItemWrap : RedMenuItemWrap;
+  // Go 服务返回的 projectId 可能是数字，而前端账户项目列表通常是字符串。
+  // 这里不能使用严格类型比较，否则内部项目会被误判为外部项目，导致收藏菜单被隐藏。
+  const projectIdValue = projectId == null ? '' : String(projectId);
+  const isExternal =
+    !projectIdValue ||
+    !_.some(_.get(md, ['global', 'Account', 'projects']) || [], project => String(project.projectId) === projectIdValue);
+  const canFav =
+    !hideFav && !window.shareState.shareId && !md.global.Account.isPortal && !isExternal && _.includes(shows, 'fav');
+  function changePopupVisible(value) {
+    if (customButtonActive.current) {
+      return;
+    }
+    setPopupVisible(value);
+  }
+  async function loadButtons() {
+    try {
+      setCustomButtons([]);
+      setCustomButtonLoading(true);
+      const newButtons = await worksheetAjax.getWorksheetBtns({
+        appId,
+        worksheetId,
+        viewId,
+        rowId: recordId,
+      });
+      setCustomButtonLoading(false);
+      const visibleButtons = replaceBtnsTranslateInfo(appId, newButtons).filter(b => !b.disabled);
+      // The API can return the same custom action more than once when it is
+      // contributed by multiple workflow definitions. Render each action once.
+      const seen = new Set();
+      setCustomButtons(visibleButtons.filter(button => {
+        const key = button.btnId || button.id || button.actionId || `${button.name}:${button.type}`;
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      }));
+    } catch (err) {
+      alert(_l('加载自定义按钮失败'), 3);
+    }
+  }
+  const checkFavoriteByRowId = () => {
+    favoriteApi.checkFavoriteByRowId({ projectId, rowId: recordId, worksheetId, viewId }).then(res => {
+      setIsFavorite(res);
+    });
+  };
+  useEffect(() => {
+    if (popupVisible && !defaultCustomButtons && !disableCustomButtons) {
+      loadButtons();
+    }
+    if (popupVisible && canFav) {
+      checkFavoriteByRowId();
+    }
+  }, [popupVisible]);
+  const handleCollectRecord = () => {
+    if (isFavorite) {
+      // 取消收藏
+      favoriteApi
+        .removeFavorite({
+          projectId,
+          rowId: recordId,
+          worksheetId,
+          viewId,
+        })
+        .then(res => {
+          if (res) {
+            alert(_l('已取消收藏'));
+            setIsFavorite(false);
+          }
+        });
+    } else {
+      // 添加收藏
+      favoriteApi
+        .addFavorite({
+          projectId,
+          worksheetId,
+          rowId: recordId,
+          viewId,
+        })
+        .then(res => {
+          if (res) {
+            alert(_l('收藏成功'));
+            setIsFavorite(true);
+          }
+        });
+    }
+  };
+  return (
+    <Trigger
+      action={action}
+      popupClassName="relateRecordDropdownPopup filterTrigger"
+      getPopupContainer={popupContainer || (() => document.body)}
+      popupVisible={popupVisible}
+      onPopupVisibleChange={value => {
+        onPopupVisibleChange(value);
+        if (value) {
+          changePopupVisible(value);
+        }
+      }}
+      popupAlign={Object.assign(
+        {},
+        {
+          points: ['tr', 'br'],
+          offset: [0, 0],
+          overflow: {
+            adjustX: true,
+            adjustY: true,
+          },
+        },
+        popupAlign,
+      )}
+      zIndex={1000}
+      destroyPopupOnHide
+      popup={
+        <MenuWrap
+          style={{ maxHeight: `${maxHeight || 508}px` }}
+          onClickAwayExceptions={[
+            '.customButtonConfirm',
+            '.verifyPasswordConfirm',
+            '.DropdownPrintTrigger',
+            '#t_mask',
+            '.templateListSelect',
+          ]}
+          onClickAway={() => changePopupVisible(false)}
+        >
+          {showRemoveRelation && (
+            <React.Fragment>
+              <MenuItemWrap
+                icon={<Icon icon="close" className="Font18 mLeft5" />}
+                onClick={() => {
+                  onRemoveRelation();
+                  changePopupVisible(false);
+                }}
+              >
+                {_l('取消关联')}
+              </MenuItemWrap>
+              <Hr />
+            </React.Fragment>
+          )}
+          {!!preMenuItems.length &&
+            preMenuItems.map((item, index) =>
+              item === 'hr' ? (
+                <Hr key={index} />
+              ) : (
+                <MenuItemWrap
+                  className="printItem"
+                  key={index}
+                  icon={<Icon icon={item.icon} className="Font17 mLeft5" />}
+                  onClick={() => {
+                    if (_.isFunction(item.fn)) {
+                      changePopupVisible(false);
+                      item.fn();
+                    }
+                  }}
+                >
+                  {item.text}
+                </MenuItemWrap>
+              ),
+            )}
+          {!customButtonLoading &&
+            !customButtons.length &&
+            !showRemoveRelation &&
+            !showShare &&
+            !showCopy &&
+            !(showPrint && isOpenPermit(permitList.recordPrintSwitch, sheetSwitchPermit, viewId)) &&
+            !showTask &&
+            !showOpenInNew &&
+            !allowDelete &&
+            !showEditForm && <Empty>{_l('无可用的操作')}</Empty>}
+          {customButtonLoading && (!defaultCustomButtons || !!defaultCustomButtons.length) && (
+            <Loading>
+              <i className="icon icon-loading_button"></i>
+            </Loading>
+          )}
+          {!!(defaultCustomButtons || customButtons).length && (
+            <React.Fragment>
+              <CustomButtons
+                type="menu"
+                {...{ projectId, appId, viewId, worksheetId, recordId, isCharge }}
+                buttons={defaultCustomButtons || customButtons}
+                loadBtns={loadButtons}
+                triggerCallback={() => changePopupVisible(false)}
+                onUpdate={onUpdate}
+                reloadRecord={reloadRecord}
+                setCustomButtonActive={v => (customButtonActive.current = v)}
+              />
+              <Hr />
+            </React.Fragment>
+          )}
+          {canFav && (
+            <MenuItemWrap
+              className="printItem"
+              icon={
+                <Icon
+                  className="Font17 mLeft5"
+                  icon={!isFavorite ? 'star_outline' : 'star'}
+                  style={{ color: isFavorite ? '#ffc402' : '#9e9e9e' }}
+                />
+              }
+              onClick={() => {
+                handleCollectRecord();
+              }}
+            >
+              {isFavorite ? _l('取消收藏') : _l('收藏记录')}
+            </MenuItemWrap>
+          )}
+          {showShare && (
+            <MenuItemWrap
+              className="printItem"
+              icon={<Icon icon="share" className="Font17 mLeft5" />}
+              onClick={() => {
+                if (window.isPublicApp) {
+                  alert(_l('预览模式下，不能操作'), 3);
+                  return;
+                }
+                handleShare({
+                  isCharge,
+                  appId,
+                  worksheetId,
+                  viewId,
+                  recordId,
+                  hidePublicShare: !(
+                    isOpenPermit(permitList.recordShareSwitch, sheetSwitchPermit, viewId) && !md.global.Account.isPortal
+                  ),
+                });
+                changePopupVisible(false);
+              }}
+            >
+              {_l('分享%02004')}
+            </MenuItemWrap>
+          )}
+          {showCopy && (
+            <MenuItemWrap
+              className="printItem"
+              icon={<Icon icon="copy" className="Font17 mLeft5" />}
+              onClick={() => {
+                if (window.isPublicApp) {
+                  alert(_l('预览模式下，不能操作'), 3);
+                  return;
+                }
+                changePopupVisible(false);
+                if (_.isFunction(onCopy)) {
+                  onCopy();
+                } else {
+                  Dialog.confirm({
+                    title: _l('您确认复制这条记录吗？'),
+                    onOk: () => {
+                      copyRow(
+                        {
+                          worksheetId,
+                          viewId,
+                          rowIds: [recordId],
+                          relateRecordControlId,
+                        },
+                        newRows => {
+                          onCopySuccess(newRows[0], recordId);
+                        },
+                      );
+                    },
+                  });
+                }
+              }}
+            >
+              {_l('复制%02003')}
+            </MenuItemWrap>
+          )}
+          {showRecreate && (
+            <MenuItemWrap
+              className="printItem"
+              icon={<Icon icon="copy_all" className="Font17 mLeft5" />}
+              onClick={() => {
+                if (window.isPublicApp) {
+                  alert(_l('预览模式下，不能操作'), 3);
+                  return;
+                }
+                changePopupVisible(false);
+                onRecreate();
+              }}
+            >
+              {_l('重新创建')}
+            </MenuItemWrap>
+          )}
+          {showCopyId && (
+            <MenuItemWrap
+              data-event="copyID"
+              className="printItem"
+              icon={<Icon className="Font17 mLeft5" icon="ID" />}
+              onClick={() => {
+                copy(recordId);
+                alert(_l('复制成功'), 1);
+                changePopupVisible(false);
+              }}
+            >
+              {_l('复制ID')}
+            </MenuItemWrap>
+          )}
+          {showPrint && (
+            <PrintList
+              isCharge={isCharge}
+              controls={formdata || []}
+              {...{ appId, viewId, worksheetId, projectId, workId, instanceId }}
+              sheetSwitchPermit={sheetSwitchPermit}
+              recordId={recordId}
+              onItemClick={() => setPopupVisible(false)}
+            />
+          )}
+          {/* {showTask && !md.global.SysSettings.forbidSuites.includes('2') && (
+            <MenuItemWrap
+              className="createTaskItem"
+              icon={<Icon icon="task-worksheet" className="Font17 mLeft5" />}
+              onClick={() => {
+                if (window.isPublicApp) {
+                  alert(_l('预览模式下，不能操作'), 3);
+                  return;
+                }
+                handleCreateTask({
+                  appId,
+                  worksheetId,
+                  viewId,
+                  recordId,
+                });
+                changePopupVisible(false);
+              }}
+            >
+              {_l('创建为任务')}
+            </MenuItemWrap>
+          )} */}
+          {!window.isPublicApp && showOpenInNew && (
+            <MenuItemWrap
+              icon={<Icon icon="launch" className="Font17 mLeft5" />}
+              onClick={() => {
+                handleOpenInNew({ appId, worksheetId, viewId, recordId });
+                changePopupVisible(false);
+              }}
+            >
+              {_l('新页面打开%02001')}
+            </MenuItemWrap>
+          )}
+          {allowDelete && from !== RECORD_INFO_FROM.WORKFLOW && (
+            <DeleteItemWrap
+              className="deleteItem"
+              icon={<Icon icon="task-new-delete" className="Font17 mLeft5" />}
+              onClick={async () => {
+                if (window.isPublicApp) {
+                  alert(_l('预览模式下，不能操作'), 3);
+                  return;
+                }
+                changePopupVisible(false);
+                async function deleteRow() {
+                  if (_.isFunction(onDelete)) {
+                    onDelete();
+                  } else {
+                    try {
+                      await deleteRecord({ worksheetId, recordId, deleteType: from });
+                      alert(_l('删除成功'));
+                      onDeleteSuccess({ appId, worksheetId, viewId, recordId });
+                    } catch (err) {
+                      console.log(err);
+                      alert(_l('删除失败'), 2);
+                    }
+                  }
+                }
+                if (isSubList) {
+                  deleteRow();
+                  return;
+                }
+                if (showRemoveRelation) {
+                  Dialog.confirm({
+                    onlyClose: true,
+                    title: <DangerConfirmTitle>{_l('注意：此操作将删除原始记录')}</DangerConfirmTitle>,
+                    description: _l('如果只需要取消与当前记录的关联关系，仍保留原始记录。可以选择仅取消关联关系'),
+                    buttonType: 'danger',
+                    cancelType: 'ghostgray',
+                    okText: _l('删除记录'),
+                    cancelText: _l('仅取消关联关系'),
+                    onOk: deleteRow,
+                    onCancel: () => onRemoveRelation({ confirm: false }),
+                  });
+                } else {
+                  Dialog.confirm({
+                    title: _l('是否删除此条记录'),
+                    buttonType: 'danger',
+                    onOk: deleteRow,
+                  });
+                }
+              }}
+            >
+              {_l('删除%02000')}
+            </DeleteItemWrap>
+          )}
+          {showHr && showEditForm && <Hr />}
+          {!window.isPublicApp && showEditForm && (
+            <MenuItemWrap
+              className="openCustomWidget"
+              icon={<Icon icon="settings" className="Font17 mLeft5" />}
+              onClick={() => {
+                hideRecordInfo();
+                handleCustomWidget(worksheetId);
+              }}
+            >
+              {_l('编辑表单')}
+            </MenuItemWrap>
+          )}
+        </MenuWrap>
+      }
+    >
+      {children ? (
+        React.cloneElement(children, popupVisible ? { style: { display: 'inline-block' } } : {})
+      ) : (
+        <MoreOperate className="moreOperate" style={popupVisible ? { display: 'inline-block' } : {}}>
+          <i className="icon icon-task-point-more"></i>
+        </MoreOperate>
+      )}
+    </Trigger>
+  );
+}
+
+RecordOperate.propTypes = {
+  popupAlign: PropTypes.shape({}),
+  isRelateRecordTable: PropTypes.bool,
+  allowAdd: PropTypes.bool,
+  showHr: PropTypes.bool,
+  shows: PropTypes.arrayOf(PropTypes.string),
+  maxHeight: PropTypes.number,
+  children: PropTypes.element,
+  preMenuItems: PropTypes.arrayOf(PropTypes.shape({})),
+  popupContainer: PropTypes.element,
+  from: PropTypes.number,
+  allowDelete: PropTypes.bool,
+  isCharge: PropTypes.bool,
+  projectId: PropTypes.string,
+  appId: PropTypes.string,
+  viewId: PropTypes.string,
+  worksheetId: PropTypes.string,
+  recordId: PropTypes.string,
+  workId: PropTypes.string,
+  instanceId: PropTypes.string,
+  formdata: PropTypes.arrayOf(PropTypes.shape({})),
+  /** ********** */
+  sheetSwitchPermit: PropTypes.arrayOf(PropTypes.shape({})),
+  onDelete: PropTypes.func,
+  onDeleteSuccess: PropTypes.func,
+  onCopy: PropTypes.func,
+  onCopySuccess: PropTypes.func,
+  onUpdate: PropTypes.func,
+  onRemoveRelation: PropTypes.func,
+  reloadRecord: PropTypes.func,
+  onPopupVisibleChange: PropTypes.func,
+};

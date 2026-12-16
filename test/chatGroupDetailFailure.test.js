@@ -1,0 +1,35 @@
+const assert = require('assert');
+const path = require('path');
+const Module = require('module');
+global._l = value => value;
+global._ = require('lodash');
+process.env.NODE_PATH = [path.resolve(__dirname, '..'), path.resolve(__dirname, '../src')].join(path.delimiter);
+Module._initPaths();
+require('babel-register')({ babelrc: false, presets: [['env', { modules: 'commonjs' }], 'stage-2'] });
+let failure;
+const pending = { done() { return this; }, fail(callback) { failure = callback; return this; } };
+const load = Module._load;
+Module._load = function (id, parent, main) {
+  if (id === 'src/api/group') return { getGroupInfo: () => pending };
+  if (id === 'src/api/user') return { getAccountBaseInfo: () => pending };
+  if (id.startsWith('src/api/') || id === './config') return {};
+  return load.call(this, id, parent, main);
+};
+const { fetchDetail, chatSessionItem } = require('../src/pages/chat/utils/ajax');
+(async () => {
+  const promise = fetchDetail('group-1');
+  const error = { status: 403 };
+  const result = promise.then(() => 'unexpected success', reason => reason);
+  if (failure) failure(error);
+  const actual = await Promise.race([result, new Promise(resolve => setTimeout(() => resolve('pending'), 30))]);
+  assert.strictEqual(actual, error, 'failed group detail must reject instead of hanging the invitation selector');
+  let aborted=false;
+  const derived={};
+  global.window={clientId:'test',localStorage:{getItem:()=>''},getCookie:()=>''};
+  global.$={ajax:()=>({then:()=>derived,abort:()=>{aborted=true;}})};
+  const peer=chatSessionItem({type:1,value:'2'});
+  assert.strictEqual(typeof peer.abort,'function','metadata transformation must preserve abort for panel switching');
+  peer.abort();assert.strictEqual(aborted,true);
+  assert.strictEqual(chatSessionItem({type:1,value:'file-transfer'}),pending,'file helper must retain its existing metadata path');
+  console.log('chat group detail failure rejection regression passed');
+})().catch(error => { console.error(error); process.exitCode = 1; });

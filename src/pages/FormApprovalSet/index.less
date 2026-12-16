@@ -1,0 +1,30 @@
+.formApprovalSet {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  .worksheetConfigHeader {
+    position: relative;
+  }
+  .formApprovalHeaderActions {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    white-space: nowrap;
+  }
+  .workflowEditBtn {
+    top: 50px;
+  }
+  .emptyBackgroud {
+    background-image: url(./images/approval.png);
+    height: 300px;
+    width: 600px;
+    background-repeat: no-repeat;
+    background-position: center;
+    &::before {
+      content: '';
+    }
+  }
+}

@@ -1,0 +1,287 @@
+import React, { Fragment } from 'react';
+import { string } from 'prop-types';
+import OtherField from './OtherField';
+import { OtherFieldList, FieldInfo, RelateControl } from '../styled';
+import { getDateType, getControlType, showClear, getTypeList } from '../util';
+import renderCellText from 'src/pages/worksheet/components/CellControls/renderText';
+import _ from 'lodash';
+import { CURRENT_TYPES } from '../config';
+import moment from 'moment';
+
+const isOnlySelect = (dynamicValue, data) => {
+  const type = getControlType(data);
+  if (type === 'text') return false;
+  if (type === 'user') {
+    if (data.enumDefault === 1 && dynamicValue.length < 1) return true;
+    return false;
+  }
+  return _.some(dynamicValue, item => !!item.cid);
+};
+
+const getValue = (item, type) => {
+  if (type === 'date' || type === 'time') return item.staticValue;
+  if (_.includes(['cascader', 'relateSheet'], type)) {
+    return item.relateSheetName || JSON.parse(item.staticValue);
+  }
+  if (typeof item.staticValue !== 'string') return item.staticValue;
+  try {
+    const parsed = JSON.parse(item.staticValue);
+    if (_.isObject(parsed)) return parsed;
+    if (type === 'user') return { accountId: String(parsed), name: String(parsed) };
+    if (type === 'department') return { departmentId: String(parsed), departmentName: String(parsed) };
+    if (type === 'role') return { organizeId: String(parsed), organizeName: String(parsed) };
+    return parsed;
+  } catch (error) {
+    // Member/department defaults are normalized to an id before save. Older
+    // Java responses returned the full object, while the Go endpoint returns
+    // the normalized scalar id. Keep scalar ids visible instead of rendering
+    // an empty/broken user chip.
+    if (type === 'user') return { accountId: item.staticValue, name: item.staticValue };
+    if (type === 'department') return { departmentId: item.staticValue, departmentName: item.staticValue };
+    if (type === 'role') return { organizeId: item.staticValue, organizeName: item.staticValue };
+    return item.staticValue;
+  }
+};
+
+const parseValue = value => {
+  if (_.isArray(value)) return value;
+  try {
+    if (typeof value === 'string' && _.isArray(JSON.parse(value))) return JSON.parse(value);
+  } catch (error) {
+    return value;
+  }
+  return value;
+};
+
+const getPlaceHolder = data => {
+  const text = {
+    14: _l('请选择'),
+    16: _l('请输入日期'),
+    26: _l('请输入人员'),
+    27: _l('请输入部门'),
+    10000008: _l('选择子表或关联记录'),
+  };
+  return text[data.type];
+};
+
+export default ({
+  dynamicValue = [],
+  onClick,
+  data,
+  removeItem,
+  removeRelateSheet,
+  titleControl,
+  totalWidth,
+  userMap = {},
+  ...rest
+}) => (
+  <OtherFieldList
+    isHaveField={isOnlySelect(dynamicValue, data)}
+    onClick={onClick}
+    isHaveClear={showClear(data, dynamicValue)}
+    totalWidth={totalWidth}
+  >
+    <Fragment>
+      {_.isEmpty(dynamicValue) ? (
+        <span className="Gray_c LineHeight20 mTop5">{getPlaceHolder(data)}</span>
+      ) : (
+        <Fragment>
+          {dynamicValue.map(item => {
+            if (item.staticValue) {
+              const type = getControlType(data);
+              try {
+                const value = getValue(item, type);
+
+                if (_.includes(['user-self'], _.get(value, 'accountId')) && type !== 'user') {
+                  return (
+                    <OtherField
+                      className="timeField"
+                      dynamicValue={dynamicValue}
+                      data={data}
+                      item={item}
+                      text={_.get(CURRENT_TYPES, [data.type, 0, 'text']) || value.name}
+                      {...rest}
+                    />
+                  );
+                }
+                if (type === 'user') {
+                  const { accountId } = value;
+                  const resolved = userMap[accountId] || {};
+                  const { fullname, avatar, name } = { ...value, ...resolved };
+
+                  return (
+                    <FieldInfo key={accountId}>
+                      {accountId === 'user-self' || !avatar ? (
+                        <div className="departWrap">
+                          <i className="icon-account_circle"></i>
+                        </div>
+                      ) : (
+                        <img
+                          className="avatar"
+                          src={
+                            _.includes(avatar, 'userAvatar')
+                              ? avatar
+                              : `${md.global.FileStoreConfig.pictureHost}userAvatar/${avatar}`
+                          }
+                        />
+                      )}
+
+                      <div className="name">{fullname || name}</div>
+                      <div
+                        className="remove"
+                        onClick={e => {
+                          e.stopPropagation();
+                          removeItem(accountId);
+                        }}
+                      >
+                        <i className="icon-close" />
+                      </div>
+                    </FieldInfo>
+                  );
+                }
+                if (type === 'role') {
+                  const { organizeId, organizeName } = value;
+
+                  return (
+                    <FieldInfo key={organizeId}>
+                      <div className="departWrap">
+                        <i className="icon-group"></i>
+                      </div>
+                      <div className="name">{organizeName}</div>
+                      <div
+                        className="remove"
+                        onClick={e => {
+                          e.stopPropagation();
+                          removeItem(organizeId);
+                        }}
+                      >
+                        <i className="icon-close" />
+                      </div>
+                    </FieldInfo>
+                  );
+                }
+                if (type === 'department') {
+                  const { departmentName, departmentId } = value;
+                  return (
+                    <FieldInfo key={departmentId}>
+                      <div className="departWrap">
+                        <i className="icon-department1"></i>
+                      </div>
+                      <div className="name">{departmentName}</div>
+                      <div
+                        className="remove"
+                        onClick={e => {
+                          e.stopPropagation();
+                          removeItem(departmentId);
+                        }}
+                      >
+                        <i className="icon-close" />
+                      </div>
+                    </FieldInfo>
+                  );
+                }
+                if (type === 'date' || type === 'time') {
+                  const types = getDateType(data);
+                  let text = '';
+                  if (_.includes(['2', '3'], value)) {
+                    text = (_.find(types, type => type.value === value) || {}).text;
+                  } else {
+                    text = moment(value).format(rest.formatMode);
+                  }
+                  return (
+                    <OtherField
+                      className="timeField"
+                      dynamicValue={dynamicValue}
+                      data={data}
+                      item={item}
+                      text={text}
+                      {...rest}
+                    />
+                  );
+                }
+                if (type === 'switch') {
+                  const text = _.get(_.find(getTypeList(data), ct => ct.id === item.staticValue) || {}, 'text');
+                  return (
+                    <OtherField
+                      className="timeField"
+                      dynamicValue={dynamicValue}
+                      data={data}
+                      item={item}
+                      text={text}
+                      {...rest}
+                    />
+                  );
+                }
+                if (_.includes(['cascader', 'relateSheet'], type)) {
+                  const parsedValue = parseValue(value);
+                  const removeValue = item.staticValue;
+                  if (_.isArray(parsedValue)) {
+                    return parsedValue.map(item => {
+                      let name;
+                      if (_.isObject(item)) {
+                        name = item.fullname || item.name;
+                      } else {
+                        const record = safeParse(item);
+                        const titleControlItem = record[titleControl.controlId];
+                        name = renderCellText({ ...titleControl, value: titleControlItem }) || _l('未命名');
+                        // 处理关联表默认记录的标题字段是人员字段情况
+                        // if (/\[\{['"]accountId["']:\s*['"].*['"].*\}\]/.test(titleControlItem)) {
+                        //   const firstUser = _.head(JSON.parse(titleControlItem));
+                        //   name = firstUser.fullname || firstUser.name;
+                        // }
+                      }
+
+                      return (
+                        <RelateControl>
+                          <i className="icon-link-worksheet" />
+                          <span className="overflow_ellipsis">{name}</span>
+                          <i
+                            className="icon-close"
+                            onClick={e => {
+                              e.stopPropagation();
+                              removeRelateSheet(removeValue);
+                            }}
+                          ></i>
+                        </RelateControl>
+                      );
+                    });
+                  }
+                  return (
+                    <RelateControl>
+                      <i className="icon-link-worksheet" />
+                      <span className="overflow_ellipsis">{value}</span>
+                      <i
+                        className="icon-close"
+                        onClick={e => {
+                          e.stopPropagation();
+                          removeRelateSheet(removeValue);
+                        }}
+                      ></i>
+                    </RelateControl>
+                  );
+                }
+                return <OtherField dynamicValue={dynamicValue} data={data} item={item} {...rest} />;
+              } catch (error) {
+                console.log(error);
+                return null;
+              }
+            } else {
+              return <OtherField dynamicValue={dynamicValue} data={data} item={item} {...rest} />;
+            }
+          })}
+        </Fragment>
+      )}
+    </Fragment>
+    {showClear(data, dynamicValue) && (
+      <div
+        className="clearOp"
+        onClick={e => {
+          e.stopPropagation();
+          rest.onDynamicValueChange([]);
+        }}
+      >
+        <span className="icon icon-closeelement-bg-circle Font15"></span>
+      </div>
+    )}
+  </OtherFieldList>
+);
