@@ -1,33 +1,60 @@
-# UAP-Web
+<h1 align="center">UAP-Web</h1>
 
-> Language / 语言：[简体中文](./README.md) | **English**
+<p align="center">
+  <strong>Open-Source Web Frontend for UAP (Unified Application Platform)</strong><br>
+  A Super Application Platform for Manufacturing — Empowering Business Teams to Build Factory Applications Independently
+</p>
 
-**UAP (Unified Application Platform)** — **A Super Application Platform for Manufacturing, empowering business teams to build factory applications independently.**
+<p align="center">
+  <img src="https://img.shields.io/badge/React-16.8+-61DAFB.svg" alt="React">
+  <img src="https://img.shields.io/badge/Webpack-5-8DD6F9.svg" alt="Webpack 5">
+  <img src="https://img.shields.io/badge/Node.js-18+-339933.svg" alt="Node.js 18+">
+  <img src="https://img.shields.io/badge/License-Apache--2.0-green.svg" alt="License Apache-2.0">
+  <img src="https://img.shields.io/github/stars/qxerp/UAP-Web?label=GitHub%20Stars" alt="GitHub Stars">
+</p>
 
-UAP-Web is the open-source web frontend of UAP, extended from Mingdao `pd-openweb` v5.2.3 and licensed under the **Apache License 2.0**. Official website: [https://www.qxerp.com](https://www.qxerp.com)
+<p align="center">
+  <a href="./README.md">📖 简体中文</a> | 📖 <strong>English</strong> | <a href="./README.ja-JP.md">📖 日本語</a> | <a href="./README.ko-KR.md">📖 한국어</a> | <a href="./README.ar-SA.md">📖 العربية</a> | <a href="./README.vi-VN.md">📖 Tiếng Việt</a>
+</p>
 
-> **Looking for a turnkey installation?** Start with our primary deployment repository 👉 **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)** (Linux Docker Compose, Lite portable bundle, and Windows installer). Use this repository to study visual form/view/workflow designers and build your own no-code platform frontend.
+---
 
-## Highlights
+## Platform Overview
 
-- **Visual Factory App Builder**: Drag-and-drop form designer, multi-dimensional views (grid, kanban, calendar, gallery, hierarchy), and custom workspaces enabling business teams to build procurement, production, warehousing, and quality apps without coding.
-- **Workflow Designer & Collaboration**: Visual workflow canvas, approval center, inbox notifications, tasks, calendar, and collaboration workspaces across desktop and mobile.
-- **Native UAP-Server Integration**: Built to pair seamlessly with the open-source Go backend `UAP-Server` for full self-hosted data sovereignty.
+**UAP-Web** is the open-source web frontend of **UAP (Unified Application Platform)**, extended from Mingdao `pd-openweb` v5.2.3 and licensed under the **Apache License 2.0**.
 
-## Companion Repositories
+✨✨✨ **Primary Deployment Repo (Start Here)** ✨✨✨ 👉 **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)** (Linux Docker Compose / Lite Portable / Windows Installer)
 
-- **Primary Packaging & Deployment (Start Here)**: **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)** (`Apache-2.0`, Linux Docker Compose, Lite portable bundle, Windows installer & guides)
-- **Backend Source**: **[qxerp/UAP-Server](https://github.com/qxerp/UAP-Server)** (Go, `AGPL-3.0-only`)
-- **Frontend Source (this repo)**: **[qxerp/UAP-Web](https://github.com/qxerp/UAP-Web)** (React, `Apache-2.0`)
+✨✨✨ **Open-Source Backend** ✨✨✨ 👉 **[qxerp/UAP-Server](https://github.com/qxerp/UAP-Server)** (Go · `AGPL-3.0-only`)
 
-## Quick Start
+✨✨✨ **Official Website** ✨✨✨ <a href="https://www.qxerp.com" target="_blank">https://www.qxerp.com</a>
+
+> Looking for a turnkey installation? Start with **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)**. Use this repository to study visual form/view/workflow designers and build your own no-code frontend. Give us a **Star ⭐️** if you find it useful! 🚀
+
+---
+
+## Architecture & Source Map
+
+| Directory | Responsibility |
+| --- | --- |
+| `src/pages/widgetConfig` | Drag-and-drop form control designer, field settings, and business rules |
+| `src/pages/worksheet` | Worksheet runtime and multi-dimensional views (grid, kanban, calendar, gallery, hierarchy) |
+| `src/pages/workflow` | Visual workflow canvas, node configuration, and approval interactions |
+| `src/pages/customPage` / `src/pages/Statistics` | Custom portal pages and analytics charts |
+| `src/pages/AppHomepage` / `src/pages/AppSettings` | App launcher, app settings, role management, and app import |
+| `src/pages/Admin` / `src/pages/qxerp-admin` | Organization management, third-party login config, and platform settings |
+| `src/pages/chat` / `src/pages/task` / `src/pages/calendar` / `src/pages/kc` | Real-time IM, Task Center, Calendar, and Knowledge/File Drive |
+
+---
+
+## Development & Production Build
 
 ### Prerequisites
 
 - Node.js 18+
-- A running `UAP-Server` instance (default: `http://localhost:8881`)
+- A running **[UAP-Server](https://github.com/qxerp/UAP-Server)** instance (default: `http://localhost:8881`)
 
-### Development & Production Build
+### Build & Run
 
 ```bash
 npm install
@@ -39,7 +66,13 @@ npm start
 npm run release
 ```
 
-For production deployment with Docker, Lite portable packages, or Windows installers, see **UAP-Deploy**.
+---
+
+## Ecosystem Repositories
+
+- **[qxerp/UAP-Deploy](https://github.com/qxerp/UAP-Deploy)** *(Start Here)* — One-click deployment, installers & guides (`Apache-2.0`)
+- **[qxerp/UAP-Server](https://github.com/qxerp/UAP-Server)** — Open-source Go backend engine (`AGPL-3.0-only`)
+- **[qxerp/UAP-Web](https://github.com/qxerp/UAP-Web)** *(this repo)* — Open-source React frontend (`Apache-2.0`)
 
 ## License & Upstream Attribution
 
